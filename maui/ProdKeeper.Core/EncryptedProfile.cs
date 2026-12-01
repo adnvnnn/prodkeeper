@@ -89,6 +89,44 @@ public sealed class EncryptedProfile(string path) : IDisposable
         }
     }
 
+    public void Export(string destination)
+    {
+        if (!IsUnlocked)
+            throw new InvalidOperationException("Unlock the profile first.");
+        File.Copy(path, destination, overwrite: false);
+    }
+
+    public void ChangePassword(string currentPassword, string newPassword)
+    {
+        if (!IsUnlocked)
+            throw new InvalidOperationException("Unlock the profile first.");
+        if (newPassword.Length < 8)
+            throw new ArgumentException("Use at least eight characters for the master password.");
+
+        var current = Validate(bundle!, currentPassword);
+        CryptographicOperations.ZeroMemory(current);
+        var projects = ReadProjects();
+        var vault = ReadVault();
+        var updated = bundle!.DeepClone().AsObject();
+        var security = updated["security"]!.AsObject();
+        var parameters = security["kdf"]!.AsObject();
+        parameters["salt"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
+        var derived = Derive(newPassword, parameters);
+        try
+        {
+            security["check"] = Seal(derived, new JsonObject { ["ok"] = true });
+            updated["data"] = Seal(derived, projects);
+            updated["vault"] = Seal(derived, vault);
+            Write(updated, replace: true);
+            SetUnlocked(updated, derived);
+        }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(derived);
+            throw;
+        }
+    }
+
     public JsonObject ReadProjects() => Read("data", new JsonObject { ["version"] = 2, ["projects"] = new JsonArray() });
     public JsonObject ReadVault() => Read("vault", new JsonObject { ["entries"] = new JsonArray() });
     public void SaveProjects(JsonObject data) => Save("data", data);

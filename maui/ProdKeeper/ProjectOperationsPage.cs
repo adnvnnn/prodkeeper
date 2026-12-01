@@ -1,0 +1,396 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using ProdKeeper.Core;
+
+namespace ProdKeeper;
+
+public sealed class ProjectOperationsPage : ContentPage
+{
+    private static readonly Operation[] Operations =
+    [
+        new("Health check", "health", "envs", ["url", "checkUrl", "method", "headers", "expect", "keyword"]),
+        new("Run app", "run", "run", ["command", "shell", "cwd", "envSpec", "dbId"]),
+        new("Build", "build", "build", ["command", "shell", "cwd", "envSpec", "dbId"]),
+        new("Test", "test", "test", ["command", "shell", "cwd", "envSpec", "dbId"]),
+        new("Backup", "backup", "backups", ["type", "source", "destDir", "exclude", "keep", "command", "shell", "cwd", "envSpec", "dbId"]),
+        new("Deploy", "deploy", "deploys", ["command", "shell", "cwd", "envSpec", "dbId", "branch",
+            "strategy", "envId", "noHealth", "preTest", "backupId", "publishId", "dbUpdateId", "ciGate",
+            "parallel", "planCommand", "approval", "batches", "canarySteps", "canaryWait"]),
+        new("Publish", "publish", "ops", ["destDir", "zip", "versioned", "keep", "command", "shell", "cwd", "envSpec", "dbId"]),
+        new("SQL Server connection test", "database-test", "databaseTest", ["dbId"]),
+        new("SQL Server restore", "database-restore", "databaseRestore", ["dbId", "restoreFile"]),
+        new("Database update", "dbupdate", "ops", ["backupId", "command", "shell", "cwd", "envSpec", "dbId"])
+    ];
+
+    private static readonly Dictionary<string, string> Labels = new()
+    {
+        ["name"] = "Name", ["url"] = "Site URL", ["checkUrl"] = "Health-check URL",
+        ["method"] = "HTTP method", ["headers"] = "Request headers", ["expect"] = "Expected HTTP status",
+        ["keyword"] = "Required response text", ["command"] = "Command", ["shell"] = "Shell (cmd or powershell)",
+        ["cwd"] = "Working directory (defaults to repository)", ["envSpec"] = "Environment variables",
+        ["dbId"] = "Database vault entry ID", ["type"] = "Backup type (folder, command, or database)",
+        ["source"] = "Source directory", ["destDir"] = "Destination directory", ["exclude"] = "Excluded patterns",
+        ["restoreFile"] = "Backup file (.bak)", ["backupId"] = "Pre-update backup", ["keep"] = "Copies to keep (0 keeps all)", ["branch"] = "Required Git branch",
+        ["strategy"] = "Strategy (direct, rolling, or canary)", ["envId"] = "Environment",
+        ["noHealth"] = "Skip post-deploy health check", ["preTest"] = "Run configured tests",
+        ["publishId"] = "Publish configuration", ["dbUpdateId"] = "Database update",
+        ["parallel"] = "Run preparation steps in parallel", ["planCommand"] = "Dry-run command",
+        ["ciGate"] = "GitHub Actions gate (off, warn, or block)", ["approval"] = "Approval (confirm or type)", ["batches"] = "Rolling batches",
+        ["canarySteps"] = "Canary percentages", ["canaryWait"] = "Seconds between canary stages", ["zip"] = "ZIP archive", ["versioned"] = "Versioned output"
+    };
+
+    private static readonly HashSet<string> ToggleFields = ["zip", "versioned", "preTest", "parallel", "noHealth"];
+
+    private readonly EncryptedProfile profile;
+    private readonly string projectId;
+    private readonly Picker category = new() { Title = "Operation" };
+    private readonly Picker items = new() { Title = "Saved configuration" };
+    private readonly VerticalStackLayout form = new() { Spacing = 8 };
+    private readonly Label output = new() { FontFamily = "Consolas" };
+    private readonly Label history = new();
+    private readonly Button save = new() { Text = "Save" };
+    private readonly Button run = new() { Text = "Run" };
+    private readonly Button add = new() { Text = "New configuration" };
+    private readonly Button stop = new() { Text = "Cancel", IsEnabled = false };
+    private readonly Dictionary<string, View> controls = [];
+    private CancellationTokenSource? active;
+    private bool restoring;
+
+    public ProjectOperationsPage(EncryptedProfile profile, string projectId)
+    {
+        this.profile = profile;
+        this.projectId = projectId;
+        Title = "Project operations";
+        category.ItemsSource = Operations.Select(operation => operation.Label).ToArray();
+        category.SelectedIndexChanged += (_, _) => RefreshItems();
+        items.SelectedIndexChanged += (_, _) => RefreshForm();
+        add.Clicked += (_, _) =>
+        {
+            items.SelectedIndex = -1;
+            RefreshForm();
+        };
+        save.Clicked += (_, _) => Save();
+        run.Clicked += OnRun;
+        stop.Clicked += (_, _) => active?.Cancel();
+
+        Content = new ScrollView
+        {
+            Content = new VerticalStackLayout
+            {
+                Padding = 24, Spacing = 12,
+                Children =
+                {
+                    category, items, add, form,
+                    new HorizontalStackLayout { Spacing = 10, Children = { save, run, stop } },
+                    output,
+                    new Label { Text = "Recent project operations", FontSize = 18, FontAttributes = FontAttributes.Bold },
+                    history
+                }
+            }
+        };
+        category.SelectedIndex = 0;
+        RefreshHistory();
+    }
+
+    protected override void OnDisappearing()
+    {
+        if (!restoring)
+            active?.Cancel();
+        base.OnDisappearing();
+    }
+
+    private Operation Current => Operations[category.SelectedIndex];
+
+    private JsonObject Project(JsonObject data) =>
+        data["projects"]!.AsArray().OfType<JsonObject>().First(project => ProjectOperations.Text(project, "id") == projectId);
+
+    private bool IsCollection => Current.Group is "envs" or "backups" or "ops" or "deploys";
+
+    private IEnumerable<JsonObject> Collection(JsonObject project) =>
+        (project[Current.Group] as JsonArray ?? []).OfType<JsonObject>()
+            .Where(item => Current.Group != "ops" ||
+                ProjectOperations.Text(item, "type") == (Current.Kind == "dbupdate" ? "db" : "publish") &&
+                ProjectOperations.Text(item, "deployId").Length == 0);
+
+    private JsonObject? Selection(JsonObject project) => IsCollection
+        ? Collection(project).FirstOrDefault(item => ProjectOperations.Text(item, "id") == (items.SelectedItem as Choice)?.Id)
+        : project[Current.Group] as JsonObject;
+
+    private void RefreshItems(string? select = null)
+    {
+        items.IsVisible = add.IsVisible = IsCollection;
+        var choices = IsCollection ? Collection(Project(profile.ReadProjects()))
+            .Select(item => new Choice(ProjectOperations.Text(item, "id"), ProjectOperations.Text(item, "name", ProjectOperations.Text(item, "url"))))
+            .ToList() : [];
+        items.ItemsSource = choices;
+        items.SelectedItem = choices.Find(choice => choice.Id == select);
+        RefreshForm();
+    }
+
+    private void RefreshForm()
+    {
+        var project = Project(profile.ReadProjects());
+        var settings = Selection(project) ?? new JsonObject();
+        form.Children.Clear();
+        controls.Clear();
+        foreach (var field in IsCollection ? new[] { "name" }.Concat(Current.Fields) : Current.Fields)
+        {
+            var value = ProjectOperations.Text(settings, field);
+            View input = field switch
+            {
+                _ when ToggleFields.Contains(field) => new Switch { IsToggled = settings[field]?.GetValue<bool>() == true },
+                "dbId" or "envId" or "backupId" or "publishId" or "dbUpdateId" => ReferencePicker(project, field, value),
+                "command" or "planCommand" or "headers" or "envSpec" => new Editor { Text = value, AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 65 },
+                _ => new Entry { Text = value }
+            };
+            form.Children.Add(new Label { Text = Labels[field] });
+            form.Children.Add(input);
+            controls.Add(field, input);
+        }
+    }
+
+    private Picker ReferencePicker(JsonObject project, string field, string selected)
+    {
+        var document = field == "dbId" ? profile.ReadVault() : project;
+        var group = field switch
+        {
+            "dbId" => "entries", "envId" => "envs", "backupId" => "backups", _ => "ops"
+        };
+        var choices = new List<Choice> { new("", "None") };
+        foreach (var item in (document[group] as JsonArray ?? []).OfType<JsonObject>())
+        {
+            var id = ProjectOperations.Text(item, "id");
+            if (id.Length == 0)
+                continue;
+            var type = ProjectOperations.Text(item, "type");
+            var owner = ProjectOperations.Text(item, "projectId");
+            if (field == "dbId" && (ProjectOperations.Text(item, "kind") != "db" || (owner.Length != 0 && owner != projectId)) ||
+                field == "publishId" && type != "publish" ||
+                field == "dbUpdateId" && type != "db")
+                continue;
+            choices.Add(new Choice(id, ProjectOperations.Text(item, field == "dbId" ? "label" : "name", id)));
+        }
+        var current = choices.Find(choice => choice.Id == selected);
+        if (current is null)
+        {
+            current = new Choice(selected, "Unavailable configuration");
+            choices.Add(current);
+        }
+        return new Picker { ItemsSource = choices, SelectedItem = current };
+    }
+
+    private void Save()
+    {
+        try
+        {
+            var data = profile.ReadProjects();
+            var project = Project(data);
+            var settings = Selection(project);
+            if (settings is null)
+            {
+                settings = new JsonObject();
+                if (IsCollection)
+                {
+                    settings["id"] = Guid.NewGuid().ToString();
+                    if (Current.Group == "ops")
+                        settings["type"] = Current.Kind == "dbupdate" ? "db" : "publish";
+                    var collection = (JsonArray)(project[Current.Group] ??= new JsonArray());
+                    collection.Add(settings);
+                }
+                else
+                    project[Current.Group] = settings;
+            }
+
+            foreach (var (field, input) in controls)
+            {
+                if (input is Switch toggle)
+                {
+                    settings[field] = toggle.IsToggled;
+                    continue;
+                }
+
+                var text = input switch
+                {
+                    Editor editor => editor.Text,
+                    Picker picker => (picker.SelectedItem as Choice)?.Id,
+                    _ => ((Entry)input).Text
+                };
+                if (field == "keep")
+                {
+                    if (!string.IsNullOrWhiteSpace(text) && (!int.TryParse(text, out var keep) || keep < 0))
+                        throw new InvalidOperationException("Copies to keep must be a nonnegative number.");
+                    settings[field] = int.TryParse(text, out var number) ? number : 0;
+                }
+                else
+                    settings[field] = text?.Trim() ?? "";
+            }
+
+            if (IsCollection && ProjectOperations.Text(settings, "name").Length == 0)
+                throw new InvalidOperationException("Enter a configuration name.");
+            profile.SaveProjects(data);
+            RefreshItems(ProjectOperations.Text(settings, "id"));
+            output.Text = "Configuration saved.";
+        }
+        catch (Exception error) { output.Text = error.Message; }
+    }
+
+    private async void OnRun(object? sender, EventArgs e)
+    {
+        if (active is not null)
+            return;
+        var project = Project(profile.ReadProjects());
+        var settings = Selection(project);
+        if (settings is null)
+        {
+            output.Text = "Save and select a configuration first.";
+            return;
+        }
+
+        var operation = Current;
+        if (operation.Kind == "dbupdate" &&
+            !await DisplayAlertAsync("Run database update", "Apply the saved database update command?", "Run update", "Cancel"))
+            return;
+        if (operation.Kind == "database-restore")
+        {
+            try
+            {
+                var target = ProjectOperations.DatabaseTarget(settings, profile.ReadVault(), projectId);
+                var answer = await DisplayPromptAsync("Restore database",
+                    $"This replaces data on {target}. Type the full target name to authorize restoration.");
+                if (!string.Equals(answer?.Trim(), target, StringComparison.Ordinal))
+                    return;
+            }
+            catch (Exception error)
+            {
+                output.Text = error.Message;
+                return;
+            }
+        }
+        if (active is not null)
+            return;
+        using var request = new CancellationTokenSource();
+        active = request;
+        restoring = operation.Kind == "database-restore";
+        category.IsEnabled = items.IsEnabled = form.IsEnabled = save.IsEnabled = add.IsEnabled = run.IsEnabled = false;
+        stop.IsEnabled = operation.Kind != "database-restore";
+        output.Text = "";
+        var buffer = new StringBuilder();
+        var started = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var status = "fail";
+        string? artifact = null;
+        HealthResult? healthResult = null;
+        try
+        {
+            var vault = profile.ReadVault();
+            if (operation.Kind == "health")
+            {
+                healthResult = await ProjectOperations.CheckAsync(settings, vault, projectId, request.Token);
+                output.Text = healthResult.ToString();
+                status = healthResult.IsHealthy ? "ok" : "fail";
+            }
+            else
+            {
+                void Append(string line)
+                {
+                    lock (buffer)
+                    {
+                        buffer.AppendLine(line);
+                        if (buffer.Length > 12000)
+                            buffer.Remove(0, buffer.Length - 12000);
+                    }
+                }
+                var result = operation.Kind == "deploy"
+                    ? await Task.Run(() => ProjectOperations.DeployAsync(project, settings, vault, Append, ApproveAsync, request.Token))
+                    : await Task.Run(() => ProjectOperations.RunAsync(operation.Kind, project, settings, vault, Append, request.Token));
+                artifact = result.Artifact;
+                status = result.ExitCode == 0 ? "ok" : "fail";
+                output.Text = $"{buffer}\nExit code {result.ExitCode}\n{artifact}".Trim();
+            }
+        }
+        catch (OperationCanceledException error) when (request.IsCancellationRequested || operation.Kind == "deploy" && error.CancellationToken == default)
+        {
+            status = "cancel";
+            output.Text = "Operation canceled.";
+        }
+        catch (Exception error) { output.Text = error.Message; }
+        finally
+        {
+            active = null;
+            restoring = false;
+            category.IsEnabled = items.IsEnabled = form.IsEnabled = save.IsEnabled = add.IsEnabled = run.IsEnabled = true;
+            stop.IsEnabled = false;
+            if (profile.IsUnlocked)
+            {
+                try { Record(operation, settings, started, status, artifact, healthResult); }
+                catch (Exception error) { output.Text += "\nCould not save history. " + error.Message; }
+            }
+        }
+    }
+
+    private Task<bool> ApproveAsync(string target, string message, bool requireName) =>
+        Microsoft.Maui.ApplicationModel.MainThread.InvokeOnMainThreadAsync(async () =>
+        {
+            if (active?.IsCancellationRequested != false || !IsLoaded)
+                return false;
+            if (!requireName)
+                return await DisplayAlertAsync("Approve deployment", message, "Deploy", "Cancel");
+            var answer = await DisplayPromptAsync("Approve deployment", message + "\nType the target name to authorize deployment.");
+            return string.Equals(answer?.Trim(), target, StringComparison.Ordinal);
+        });
+
+    private void Record(Operation operation, JsonObject settings, long started, string status, string? artifact, HealthResult? healthResult)
+    {
+        var data = profile.ReadProjects();
+        var entries = (JsonArray)(data["history"] ??= new JsonArray());
+        var log = (JsonArray)(data["runlog"] ??= new JsonArray());
+        var ended = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var title = ProjectOperations.Text(settings, "name", operation.Label);
+        var id = Guid.NewGuid().ToString();
+        if (operation.Kind == "health" && status != "cancel")
+        {
+            var checks = (JsonObject)(data["checks"] ??= new JsonObject());
+            var endpoint = ProjectOperations.Text(settings, "id");
+            var samples = (JsonArray)(checks[endpoint] ??= new JsonArray());
+            samples.Add(new JsonObject
+            {
+                ["t"] = ended, ["ok"] = healthResult?.IsHealthy ?? false,
+                ["ms"] = healthResult?.ElapsedMilliseconds ?? 0, ["s"] = healthResult?.StatusCode ?? 0
+            });
+            while (samples.Count > 120)
+                samples.RemoveAt(0);
+        }
+        entries.Insert(0, new JsonObject
+        {
+            ["id"] = id, ["projectId"] = projectId, ["refId"] = ProjectOperations.Text(settings, "id"),
+            ["kind"] = operation.Kind, ["title"] = title, ["status"] = status,
+            ["start"] = started, ["end"] = ended, ["file"] = artifact
+        });
+        log.Add(new JsonObject
+        {
+            ["id"] = id, ["pid"] = projectId, ["k"] = operation.Kind, ["n"] = title,
+            ["s"] = status, ["t"] = started, ["d"] = ended - started, ["a"] = 0
+        });
+        while (entries.Count > 400)
+            entries.RemoveAt(entries.Count - 1);
+        while (log.Count > 20000)
+            log.RemoveAt(0);
+        profile.SaveProjects(data);
+        RefreshHistory();
+    }
+
+    private void RefreshHistory()
+    {
+        var data = profile.ReadProjects();
+        var entries = (data["history"] as JsonArray ?? []).OfType<JsonObject>()
+            .Where(item => ProjectOperations.Text(item, "projectId") == projectId)
+            .Take(15)
+            .Select(item => $"{ProjectOperations.Text(item, "title")} · {ProjectOperations.Text(item, "status")}");
+        history.Text = string.Join("\n", entries);
+    }
+
+    private sealed record Operation(string Label, string Kind, string Group, string[] Fields);
+    private sealed record Choice(string Id, string Name)
+    {
+        public override string ToString() => Name;
+    }
+}

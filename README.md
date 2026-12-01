@@ -43,7 +43,7 @@ npm run dist    # build dist/ProdKeeper.exe (portable)
 
 ## Native .NET MAUI migration
 
-The native Windows project is in [maui/ProdKeeper](maui/ProdKeeper). It uses .NET 10, XAML, and WinUI. It currently provides master-password setup and lock/unlock, project editing, Git status, basic task editing, and basic vault editing.
+The native Windows project is in [maui/ProdKeeper](maui/ProdKeeper). It uses .NET 10, XAML, and WinUI. It includes encrypted profile import and export, project and basic task editing, sprint start and close, the vault, Git operations, GitHub Actions and pull requests, manual health checks, build and test commands, backups, SQL Server connection tests, backups, restores, and updates, publishing, staged deployment, feature flags, and activity summaries.
 
 On Windows, install the .NET 10 SDK and the .NET MAUI workload for Windows. Open `maui/ProdKeeper/ProdKeeper.csproj` in Visual Studio and run the Windows Machine target. To build from a Windows terminal:
 
@@ -54,4 +54,4 @@ dotnet build maui/ProdKeeper/ProdKeeper.csproj
 
 To bring over existing data, export an encrypted `.pkbak` from Electron. On MAUI's first screen, enter the backup's master password and choose **Import encrypted backup**. The app creates a separate encrypted profile. Fields for features that are still being ported are retained in the imported data.
 
-Use the Electron app for deployment pipelines, backups, database management, CI/CD, releases, reporting, and the tray until those workflows have been ported.
+Continue to use Electron for workflows pending parity, including automatic and blue-green deployments, rollback, backup scheduling, the full task board and advanced sprint tools, DORA charts, and tray notifications. Validate Windows command execution and SQL operations against disposable targets before using the MAUI app for operational work.

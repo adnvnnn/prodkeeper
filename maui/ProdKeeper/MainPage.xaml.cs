@@ -7,14 +7,33 @@ public partial class MainPage : ContentPage
 {
     private readonly EncryptedProfile profile;
     private CancellationTokenSource? gitRequest;
+    private static readonly string[] VaultKinds = ["server", "db", "api", "env", "web", "other"];
     private static readonly string[] TaskStates = ["backlog", "todo", "doing", "done"];
 
     public MainPage(EncryptedProfile profile)
     {
         InitializeComponent();
         this.profile = profile;
+        VaultKind.ItemsSource = new[] { "Server / SSH", "Database", "API key / token", "Environment variable", "Panel / website", "Other" };
+        VaultKind.SelectedIndex = VaultKinds.Length - 1;
         TaskStatus.ItemsSource = new[] { "Backlog", "To do", "In progress", "Done" };
         Refresh();
+    }
+
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+        if (profile.IsUnlocked && Projects.SelectedItem is Choice choice)
+        {
+            var project = Find(profile.ReadProjects(), "projects", choice);
+            if (project is not null)
+            {
+                var selected = (Tasks.SelectedItem as Choice)?.Id;
+                var choices = Choices(project, "tasks", "title");
+                Tasks.ItemsSource = choices;
+                Tasks.SelectedItem = choices.Find(task => task.Id == selected);
+            }
+        }
     }
 
     private void Refresh()
@@ -186,6 +205,9 @@ public partial class MainPage : ContentPage
     private void OnVaultSelected(object? sender, EventArgs e)
     {
         VaultLabel.Text = (VaultEntries.SelectedItem as Choice)?.Label ?? "";
+        var selected = profile.IsUnlocked ? Find(profile.ReadVault(), "entries", VaultEntries.SelectedItem) : null;
+        var kind = Array.IndexOf(VaultKinds, (string?)selected?["kind"]);
+        VaultKind.SelectedIndex = kind < 0 ? VaultKinds.Length - 1 : kind;
         VaultSecret.Text = "";
     }
 
@@ -198,6 +220,7 @@ public partial class MainPage : ContentPage
     {
         VaultEntries.SelectedIndex = -1;
         VaultLabel.Text = VaultSecret.Text = "";
+        VaultKind.SelectedIndex = VaultKinds.Length - 1;
     }
 
     private void OnSaveProject(object? sender, EventArgs e) => SaveEntry(
@@ -208,7 +231,7 @@ public partial class MainPage : ContentPage
         VaultEntries, profile.ReadVault, profile.SaveVault, "entries", "label", VaultLabel.Text,
         item =>
         {
-            item["kind"] ??= "other";
+            item["kind"] = VaultKind.SelectedIndex < 0 ? "other" : VaultKinds[VaultKind.SelectedIndex];
             item["projectId"] ??= "";
             item["createdAt"] ??= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             if (!string.IsNullOrEmpty(VaultSecret.Text))
@@ -271,6 +294,93 @@ public partial class MainPage : ContentPage
             Status.Text = "Deleted.";
         }
         catch (Exception error) { Status.Text = error.Message; }
+    }
+
+    private async void OnSprints(object? sender, EventArgs e)
+    {
+        if (Projects.SelectedItem is Choice choice)
+        {
+            await Navigation.PushAsync(new SprintsPage(profile, choice.Id));
+        }
+    }
+
+    private async void OnReports(object? sender, EventArgs e) =>
+        await Navigation.PushAsync(new ReportsPage(profile));
+
+    private async void OnFeatureFlags(object? sender, EventArgs e)
+    {
+        if (Projects.SelectedItem is Choice choice)
+            await Navigation.PushAsync(new FeatureFlagsPage(profile, choice.Id));
+        else
+            Status.Text = "Select a project first.";
+    }
+
+    private async void OnGitHub(object? sender, EventArgs e)
+    {
+        if (Projects.SelectedItem is Choice choice)
+            await Navigation.PushAsync(new GitHubPage(profile, choice.Id));
+        else
+            Status.Text = "Select a project first.";
+    }
+
+    private async void OnProjectOperations(object? sender, EventArgs e)
+    {
+        if (Projects.SelectedItem is Choice choice)
+            await Navigation.PushAsync(new ProjectOperationsPage(profile, choice.Id));
+        else
+            Status.Text = "Select a project first.";
+    }
+
+    private async void OnExport(object? sender, EventArgs e)
+    {
+        var path = await DisplayPromptAsync("Export encrypted backup", "Enter the full destination path for the .pkbak file.");
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+        try
+        {
+            if (!Path.IsPathFullyQualified(path) || !Path.GetExtension(path).Equals(".pkbak", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Enter a full path ending in .pkbak.");
+            profile.Export(path);
+            Status.Text = "Encrypted backup exported.";
+        }
+        catch (Exception error) { Status.Text = error.Message; }
+    }
+
+    private async void OnPasswordSettings(object? sender, EventArgs e)
+    {
+        var current = new Entry { Placeholder = "Current master password", IsPassword = true };
+        var replacement = new Entry { Placeholder = "New master password", IsPassword = true };
+        var confirmation = new Entry { Placeholder = "Confirm new master password", IsPassword = true };
+        var message = new Label();
+        var change = new Button { Text = "Change password" };
+        var form = new VerticalStackLayout
+        {
+            Padding = 24, Spacing = 12,
+            Children = { current, replacement, confirmation, change, message }
+        };
+        change.Clicked += (_, _) =>
+        {
+            try
+            {
+                if (replacement.Text != confirmation.Text)
+                    throw new ArgumentException("The new passwords must match.");
+                profile.ChangePassword(current.Text ?? "", replacement.Text ?? "");
+                message.Text = "Master password changed.";
+            }
+            catch (Exception error) { message.Text = error.Message; }
+            finally { current.Text = replacement.Text = confirmation.Text = ""; }
+        };
+        await Navigation.PushAsync(new ContentPage { Title = "Master password", Content = form });
+    }
+
+    private async void OnGitOperations(object? sender, EventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(Repository.Text))
+        {
+            Status.Text = "Enter a repository path first.";
+            return;
+        }
+        await Navigation.PushAsync(new GitPage(Repository.Text.Trim()));
     }
 
     private async void OnGitStatus(object? sender, EventArgs e)

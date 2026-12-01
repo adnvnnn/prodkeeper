@@ -17,7 +17,7 @@ public partial class App : Application
 
     protected override Window CreateWindow(IActivationState? activationState)
     {
-        var window = new Window(services.GetRequiredService<MainPage>()) { Title = "ProdKeeper", Width = 1080, Height = 780 };
+        var window = new Window(new NavigationPage(services.GetRequiredService<MainPage>())) { Title = "ProdKeeper", Width = 1080, Height = 780 };
         window.Destroying += (_, _) => profile.Dispose();
         return window;
     }

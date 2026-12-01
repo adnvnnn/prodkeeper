@@ -18,6 +18,11 @@
                 </VerticalStackLayout>
 
                 <VerticalStackLayout x:Name="WorkspacePanel" IsVisible="False" Spacing="14">
+                    <HorizontalStackLayout Spacing="10">
+                        <Button Text="Export encrypted backup" Clicked="OnExport" />
+                        <Button Text="Change master password" Clicked="OnPasswordSettings" />
+                        <Button Text="Reports" Clicked="OnReports" />
+                    </HorizontalStackLayout>
                     <Label Text="Projects" FontSize="22" FontAttributes="Bold" />
                     <Picker x:Name="Projects" Title="Select a project" SelectedIndexChanged="OnProjectSelected" />
                     <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="10">
@@ -28,10 +33,17 @@
                     <HorizontalStackLayout Spacing="10">
                         <Button Text="New project" Clicked="OnNewProject" />
                         <Button Text="Git status" Clicked="OnGitStatus" />
+                        <Button Text="Git operations" Clicked="OnGitOperations" />
+                        <Button Text="Project operations" Clicked="OnProjectOperations" />
+                        <Button Text="GitHub" Clicked="OnGitHub" />
+                        <Button Text="Feature flags" Clicked="OnFeatureFlags" />
                     </HorizontalStackLayout>
                     <Label x:Name="GitOutput" FontFamily="Consolas" />
                     <VerticalStackLayout x:Name="TaskPanel" IsVisible="False" Spacing="8">
-                        <Label Text="Tasks" FontSize="20" FontAttributes="Bold" />
+                        <HorizontalStackLayout Spacing="8">
+                            <Label Text="Tasks" FontSize="20" FontAttributes="Bold" />
+                            <Button Text="Sprints" Clicked="OnSprints" />
+                        </HorizontalStackLayout>
                         <Picker x:Name="Tasks" Title="Select a task" SelectedIndexChanged="OnTaskSelected" />
                         <Grid ColumnDefinitions="*,180,Auto,Auto" ColumnSpacing="10">
                             <Entry x:Name="TaskTitle" Placeholder="Task title" />
@@ -48,6 +60,7 @@
                         <Entry x:Name="VaultSecret" Grid.Column="1" Placeholder="New secret" IsPassword="True" />
                         <Button Grid.Column="2" Text="Save entry" Clicked="OnSaveVault" />
                     </Grid>
+                    <Picker x:Name="VaultKind" Title="Entry type" />
                     <HorizontalStackLayout Spacing="10">
                         <Button Text="New entry" Clicked="OnNewVault" />
                         <Button Text="Reveal secret" Clicked="OnRevealVault" />
