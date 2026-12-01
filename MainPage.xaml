@@ -19,30 +19,37 @@
             <BoxView Grid.ColumnSpan="2" HeightRequest="1" VerticalOptions="End"
                      Color="{AppThemeBinding Dark=#1E1E22, Light=#E5E5E9}" InputTransparent="True" />
         </Grid>
-        <ScrollView Grid.Row="1">
+        <ScrollView x:Name="LockScreen" Grid.Row="1" Padding="20" SizeChanged="OnLockScreenSizeChanged">
+            <Grid x:Name="LockScreenContent">
+                <VerticalStackLayout x:Name="LoginPanel" WidthRequest="380" HorizontalOptions="Center" VerticalOptions="Center" Spacing="14">
+                    <Label x:Name="LoginTitle" FontSize="22" FontAttributes="Bold" />
+                    <Label x:Name="LoginHint" TextColor="{AppThemeBinding Dark=#8E9099, Light=#62646D}" />
+                    <Entry x:Name="Password" Placeholder="Master password" IsPassword="True" Completed="OnPasswordCompleted" />
+                    <Entry x:Name="ConfirmPassword" Placeholder="Repeat password" IsPassword="True" Completed="OnOpenProfile" />
+                    <Label x:Name="LoginStatus" TextColor="{AppThemeBinding Dark=#F0525F, Light=#D62C3B}" IsVisible="False" />
+                    <Button x:Name="OpenButton" Style="{StaticResource PrimaryButton}" Clicked="OnOpenProfile" />
+                    <Button x:Name="ImportButton" Text="Import encrypted backup" Clicked="OnImport" />
+                    <Button x:Name="BrowsePrevious" Text="Find previous profile" Clicked="OnBrowsePrevious" />
+                </VerticalStackLayout>
+            </Grid>
+        </ScrollView>
+        <ScrollView x:Name="MainScroll" Grid.Row="1" IsVisible="False">
             <VerticalStackLayout Spacing="16" Padding="40,30,40,48" MaximumWidthRequest="1180">
-                <Border x:Name="LoginPanel" MaximumWidthRequest="420" HorizontalOptions="Center" Padding="24"
-                        Stroke="{AppThemeBinding Dark=#2B2B31, Light=#D3D3DA}"
-                        BackgroundColor="{AppThemeBinding Dark=#101012, Light=#FFFFFF}">
-                    <VerticalStackLayout Spacing="12">
-                        <Label Text="ProdKeeper" FontSize="26" FontAttributes="Bold" />
-                        <Label x:Name="LoginTitle" FontSize="20" />
-                        <Entry x:Name="Password" Placeholder="Master password" IsPassword="True" />
-                        <Entry x:Name="ConfirmPassword" Placeholder="Confirm master password" IsPassword="True" />
-                        <Button x:Name="OpenButton" Style="{StaticResource PrimaryButton}" Clicked="OnOpenProfile" />
-                        <Button x:Name="ImportButton" Text="Import encrypted backup" Clicked="OnImport" />
-                        <Button x:Name="BrowsePrevious" Text="Find previous profile" Clicked="OnBrowsePrevious" />
-                    </VerticalStackLayout>
-                </Border>
-
                 <VerticalStackLayout x:Name="WorkspacePanel" IsVisible="False" Spacing="14">
-                    <Label x:Name="SectionTitle" FontSize="22" FontAttributes="Bold" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <Label x:Name="SectionTitle" FontSize="22" FontAttributes="Bold" VerticalOptions="Center" />
+                        <HorizontalStackLayout x:Name="ProjectsActions" Grid.Column="1" Spacing="8">
+                            <Button Text="Refresh" Clicked="OnRefreshProjects" />
+                            <Button Text="+ New project" Style="{StaticResource PrimaryButton}" Clicked="OnNewProject" />
+                        </HorizontalStackLayout>
+                    </Grid>
+                    <VerticalStackLayout x:Name="ProjectDetails" IsVisible="False" Spacing="12" />
                     <VerticalStackLayout x:Name="SettingsPanel" Spacing="10" IsVisible="False">
                         <Button Text="Export encrypted backup" Clicked="OnExport" HorizontalOptions="Start" />
                         <Button Text="Import previous profile" Clicked="OnRestorePrevious" HorizontalOptions="Start" />
                         <Button Text="Change master password" Clicked="OnPasswordSettings" HorizontalOptions="Start" />
                     </VerticalStackLayout>
-                    <Label x:Name="HistoryPanel" IsVisible="False" />
+                    <VerticalStackLayout x:Name="HistoryPanel" Spacing="12" IsVisible="False" />
                     <VerticalStackLayout x:Name="ProjectSelector" Spacing="12">
                         <VerticalStackLayout x:Name="ProjectCards" Spacing="8" />
                         <Picker x:Name="Projects" Title="Select a project" SelectedIndexChanged="OnProjectSelected" />
@@ -54,31 +61,22 @@
                         <Entry x:Name="Repository" Grid.Column="1" Placeholder="Local repository path" />
                         <Button Grid.Column="2" Text="Save project" Style="{StaticResource PrimaryButton}" Clicked="OnSaveProject" />
                     </Grid>
-                    <FlexLayout Wrap="Wrap" Direction="Row" AlignItems="Center">
-                        <Button Text="New project" Clicked="OnNewProject" />
-                        <Button Text="Git status" Clicked="OnGitStatus" />
-                        <Button Text="Git operations" Clicked="OnGitOperations" />
-                        <Button Text="Project operations" Clicked="OnProjectOperations" />
-                        <Button Text="GitHub" Clicked="OnGitHub" />
-                        <Button Text="Feature flags" Clicked="OnFeatureFlags" />
-                    </FlexLayout>
-                    <Label x:Name="GitOutput" FontFamily="Consolas" />
                     </VerticalStackLayout>
-                    <VerticalStackLayout x:Name="TaskPanel" IsVisible="False" Spacing="8">
-                        <HorizontalStackLayout Spacing="8">
-                            <Label Text="Tasks" FontSize="20" FontAttributes="Bold" />
-                            <Button Text="Sprints" Clicked="OnSprints" />
-                        </HorizontalStackLayout>
-                        <Picker x:Name="Tasks" Title="Select a task" SelectedIndexChanged="OnTaskSelected" />
-                        <Grid ColumnDefinitions="*,180,Auto,Auto" ColumnSpacing="10">
-                            <Entry x:Name="TaskTitle" Placeholder="Task title" />
-                            <Picker x:Name="TaskStatus" Grid.Column="1" Title="Status" />
-                            <Button Grid.Column="2" Text="Save task" Clicked="OnSaveTask" />
-                            <Button Grid.Column="3" Text="New task" Clicked="OnNewTask" />
-                        </Grid>
+                    <VerticalStackLayout x:Name="TaskPanel" IsVisible="False" Spacing="12">
+                        <VerticalStackLayout x:Name="TaskOverview" Spacing="12" />
+                        <VerticalStackLayout x:Name="TaskEditor" IsVisible="False" Spacing="8">
+                            <Picker x:Name="Tasks" IsVisible="False" SelectedIndexChanged="OnTaskSelected" />
+                            <Grid ColumnDefinitions="*,180,Auto" ColumnSpacing="10">
+                                <Entry x:Name="TaskTitle" Placeholder="Task title" />
+                                <Picker x:Name="TaskStatus" Grid.Column="1" Title="Status" />
+                                <Button Grid.Column="2" Text="Save task" Clicked="OnSaveTask" Style="{StaticResource PrimaryButton}" />
+                            </Grid>
+                        </VerticalStackLayout>
                     </VerticalStackLayout>
                     <VerticalStackLayout x:Name="VaultPanel" Spacing="12" IsVisible="False">
-                    <Picker x:Name="VaultEntries" Title="Select a vault entry" SelectedIndexChanged="OnVaultSelected" />
+                    <VerticalStackLayout x:Name="VaultRows" Spacing="12" />
+                    <VerticalStackLayout x:Name="VaultEditor" IsVisible="False" Spacing="10">
+                    <Picker x:Name="VaultEntries" IsVisible="False" SelectedIndexChanged="OnVaultSelected" />
                     <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="10">
                         <Entry x:Name="VaultLabel" Placeholder="Label" />
                         <Entry x:Name="VaultSecret" Grid.Column="1" Placeholder="New secret" IsPassword="True" />
@@ -86,10 +84,10 @@
                     </Grid>
                     <Picker x:Name="VaultKind" Title="Entry type" />
                     <HorizontalStackLayout Spacing="10">
-                        <Button Text="New entry" Clicked="OnNewVault" />
                         <Button Text="Reveal secret" Clicked="OnRevealVault" />
                         <Button Text="Delete entry" Clicked="OnDeleteVault" />
                     </HorizontalStackLayout>
+                    </VerticalStackLayout>
                     </VerticalStackLayout>
                 </VerticalStackLayout>
 

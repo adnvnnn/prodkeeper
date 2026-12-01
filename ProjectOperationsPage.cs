@@ -56,7 +56,7 @@ public sealed class ProjectOperationsPage : ContentPage
     private CancellationTokenSource? active;
     private bool restoring;
 
-    public ProjectOperationsPage(EncryptedProfile profile, string projectId)
+    public ProjectOperationsPage(EncryptedProfile profile, string projectId, string operationKind = "health")
     {
         this.profile = profile;
         this.projectId = projectId;
@@ -88,7 +88,7 @@ public sealed class ProjectOperationsPage : ContentPage
                 }
             }
         };
-        category.SelectedIndex = 0;
+        category.SelectedIndex = Math.Max(0, Array.FindIndex(Operations, operation => operation.Kind == operationKind));
         RefreshHistory();
     }
 
