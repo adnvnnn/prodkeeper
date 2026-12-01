@@ -219,7 +219,7 @@ public sealed class ProjectOperations
         Action<string> output, Func<string, string, bool, Task<bool>> approve, CancellationToken token)
     {
         if (Flag(settings, "auto") || Flag(settings, "autoRollback"))
-            throw new InvalidOperationException("This configuration requires automatic rollout or automatic rollback. Use the existing deployment workflow for this configuration.");
+            throw new InvalidOperationException("This configuration requires automatic rollout or automatic rollback, which ProdKeeper does not yet support.");
 
         var id = Text(project, "id");
         var directory = Text(project, "repoPath");
@@ -228,7 +228,7 @@ public sealed class ProjectOperations
         if (strategy.Length == 0)
             strategy = "direct";
         if (strategy == "bluegreen")
-            throw new InvalidOperationException("Blue-green slot switching is still available through the existing deployment workflow.");
+            throw new InvalidOperationException("ProdKeeper does not yet support blue-green slot switching.");
         if (strategy is not ("direct" or "rolling" or "canary"))
             throw new InvalidOperationException("Unrecognized release strategy.");
 
