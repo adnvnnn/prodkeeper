@@ -40,3 +40,18 @@ npm run dist    # build dist/ProdKeeper.exe (portable)
 ## License
 
 [MIT](LICENSE)
+
+## Native .NET MAUI migration
+
+The native Windows project is in [maui/ProdKeeper](maui/ProdKeeper). It uses .NET 10, XAML, and WinUI. It currently provides master-password setup and lock/unlock, project editing, Git status, basic task editing, and basic vault editing.
+
+On Windows, install the .NET 10 SDK and the .NET MAUI workload for Windows. Open `maui/ProdKeeper/ProdKeeper.csproj` in Visual Studio and run the Windows Machine target. To build from a Windows terminal:
+
+```powershell
+dotnet workload restore maui/ProdKeeper/ProdKeeper.csproj
+dotnet build maui/ProdKeeper/ProdKeeper.csproj
+```
+
+To bring over existing data, export an encrypted `.pkbak` from Electron. On MAUI's first screen, enter the backup's master password and choose **Import encrypted backup**. The app creates a separate encrypted profile. Fields for features that are still being ported are retained in the imported data.
+
+Use the Electron app for deployment pipelines, backups, database management, CI/CD, releases, reporting, and the tray until those workflows have been ported.
