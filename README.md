@@ -28,6 +28,10 @@ Blue-green deployment, automatic rollout and rollback, backup scheduling, the fu
 
 ## Import existing data
 
+On first run, ProdKeeper checks the Windows roaming app data directory for the previous profile. Enter the previous master password and select **Unlock and import**. For a profile stored elsewhere, use **Find previous profile** and select its `security.json` alongside `vault.enc` and, when present, `data.enc`. ProdKeeper leaves the original files in place.
+
+If you already created a profile in the new app, unlock it and choose **Settings → Import previous profile**. An encrypted copy of the active profile is saved before replacement.
+
 If you have an encrypted `.pkbak` from an earlier version, enter the backup's master password on the first screen and select **Import encrypted backup**. ProdKeeper creates a separate encrypted profile and retains fields for features still being ported.
 
 ## License

@@ -6,14 +6,17 @@ namespace ProdKeeper;
 public partial class MainPage : ContentPage
 {
     private readonly EncryptedProfile profile;
+    private readonly string? previousProfile;
+    private string section = "Projects";
     private CancellationTokenSource? gitRequest;
     private static readonly string[] VaultKinds = ["server", "db", "api", "env", "web", "other"];
     private static readonly string[] TaskStates = ["backlog", "todo", "doing", "done"];
 
-    public MainPage(EncryptedProfile profile)
+    public MainPage(EncryptedProfile profile, string? previousProfile)
     {
         InitializeComponent();
         this.profile = profile;
+        this.previousProfile = previousProfile;
         VaultKind.ItemsSource = new[] { "Server / SSH", "Database", "API key / token", "Environment variable", "Panel / website", "Other" };
         VaultKind.SelectedIndex = VaultKinds.Length - 1;
         TaskStatus.ItemsSource = new[] { "Backlog", "To do", "In progress", "Done" };
@@ -41,16 +44,75 @@ public partial class MainPage : ContentPage
         var unlocked = profile.IsUnlocked;
         LoginPanel.IsVisible = !unlocked;
         WorkspacePanel.IsVisible = unlocked;
-        LockButton.IsVisible = unlocked;
-        LoginTitle.Text = profile.Exists ? "Unlock ProdKeeper" : "Set up ProdKeeper";
-        OpenButton.Text = profile.Exists ? "Unlock" : "Create profile";
-        ConfirmPassword.IsVisible = ImportButton.IsVisible = !profile.Exists;
+        TopBar.IsVisible = unlocked;
+        if (Application.Current is { } app)
+        {
+            var theme = unlocked ? (string?)profile.ReadProjects()["settings"]?["theme"] : "dark";
+            app.UserAppTheme = theme switch { "light" => AppTheme.Light, "system" => AppTheme.Unspecified, _ => AppTheme.Dark };
+        }
+        var previousFound = previousProfile is not null && !profile.Exists;
+        LoginTitle.Text = profile.Exists || previousFound ? "Unlock ProdKeeper" : "Set up ProdKeeper";
+        OpenButton.Text = previousFound ? "Unlock and import" : profile.Exists ? "Unlock" : "Create profile";
+        ConfirmPassword.IsVisible = !profile.Exists && !previousFound;
+        ImportButton.IsVisible = BrowsePrevious.IsVisible = !profile.Exists;
         TaskPanel.IsVisible = false;
         Tasks.ItemsSource = null;
         if (!unlocked)
             TaskTitle.Text = "";
         Projects.ItemsSource = unlocked ? Choices(profile.ReadProjects(), "projects", "name") : null;
         VaultEntries.ItemsSource = unlocked ? Choices(profile.ReadVault(), "entries", "label") : null;
+        RefreshProjectCards();
+        if (unlocked)
+            ShowSection("Projects");
+    }
+
+    private void OnSection(object? sender, EventArgs e)
+    {
+        if (sender is Button { CommandParameter: string destination })
+            ShowSection(destination);
+    }
+
+    private void ShowSection(string destination)
+    {
+        section = destination;
+        SectionTitle.Text = section;
+        foreach (var button in NavigationTabs.Children.OfType<Button>())
+        {
+            var selected = string.Equals(button.CommandParameter as string, section, StringComparison.Ordinal);
+            button.FontAttributes = selected ? FontAttributes.Bold : FontAttributes.None;
+            button.SetAppThemeColor(Button.TextColorProperty,
+                Color.FromArgb(selected ? "#151517" : "#62646D"),
+                Color.FromArgb(selected ? "#EDEDEF" : "#8E9099"));
+        }
+        ProjectSelector.IsVisible = section is "Projects" or "Tasks";
+        ProjectCards.IsVisible = section == "Projects";
+        Projects.IsVisible = section == "Tasks";
+        ProjectEditor.IsVisible = section == "Projects";
+        TaskPanel.IsVisible = section == "Tasks" && Projects.SelectedItem is Choice;
+        HistoryPanel.IsVisible = section == "History";
+        VaultPanel.IsVisible = section == "Vault";
+        SettingsPanel.IsVisible = section == "Settings";
+        if (!HistoryPanel.IsVisible)
+            return;
+
+        var history = profile.ReadProjects()["history"] as JsonArray ?? [];
+        HistoryPanel.Text = history.Count == 0 ? "No recorded operations." : string.Join("\n\n",
+            history.OfType<JsonObject>().Take(50).Select(item =>
+                $"{ProjectOperations.Text(item, "title", ProjectOperations.Text(item, "kind"))} · {ProjectOperations.Text(item, "status")}"));
+    }
+
+    private void RefreshProjectCards()
+    {
+        ProjectCards.Children.Clear();
+        if (Projects.ItemsSource is not List<Choice> choices || choices.Count == 0)
+            return;
+
+        foreach (var choice in choices)
+        {
+            var button = new Button { Text = choice.Label, HorizontalOptions = LayoutOptions.Fill, Margin = new Thickness(0, 0, 0, 2) };
+            button.Clicked += (_, _) => Projects.SelectedItem = choice;
+            ProjectCards.Children.Add(button);
+        }
     }
 
     private static List<Choice> Choices(JsonObject document, string collection, string label) =>
@@ -70,6 +132,8 @@ public partial class MainPage : ContentPage
         {
             if (profile.Exists)
                 await Task.Run(() => profile.Unlock(password));
+            else if (previousProfile is not null)
+                await Task.Run(() => profile.ImportPrevious(previousProfile, password));
             else
             {
                 if (password != ConfirmPassword.Text)
@@ -89,6 +153,68 @@ public partial class MainPage : ContentPage
             using var stream = await file.OpenReadAsync();
             await Task.Run(() => profile.Import(stream, password));
         });
+    }
+
+    private async void OnBrowsePrevious(object? sender, EventArgs e)
+    {
+        await OpenAsync(async password =>
+        {
+            var directory = await PickPreviousAsync();
+            if (directory is not null)
+                await Task.Run(() => profile.ImportPrevious(directory, password));
+        });
+    }
+
+    private async Task<string?> PickPreviousAsync()
+    {
+        var file = await FilePicker.Default.PickAsync(new PickOptions { PickerTitle = "Choose security.json from the previous profile folder" });
+        if (file is null)
+            return null;
+        if (!string.Equals(file.FileName, "security.json", StringComparison.OrdinalIgnoreCase) || !Path.IsPathFullyQualified(file.FullPath))
+            throw new InvalidOperationException("Choose the previous profile's security.json file.");
+        return Path.GetDirectoryName(file.FullPath);
+    }
+
+    private async void OnRestorePrevious(object? sender, EventArgs e)
+    {
+        if (!profile.IsUnlocked || !await DisplayAlertAsync("Import previous profile",
+                "Replace the open profile with your previous data? ProdKeeper will save an encrypted copy of the current profile first.",
+                "Continue", "Cancel"))
+            return;
+
+        try
+        {
+            var directory = previousProfile ?? await PickPreviousAsync();
+            if (directory is null)
+                return;
+            var password = new Entry { Placeholder = "Previous master password", IsPassword = true };
+            var message = new Label();
+            var load = new Button { Text = "Import previous profile" };
+            var page = new ContentPage
+            {
+                Title = "Import previous profile",
+                Content = new VerticalStackLayout { Padding = 24, Spacing = 12, Children = { password, load, message } }
+            };
+            load.Clicked += async (_, _) =>
+            {
+                load.IsEnabled = false;
+                try
+                {
+                    profile.ImportPrevious(directory, password.Text ?? "", preserveCurrent: true);
+                    await Navigation.PopAsync();
+                    Refresh();
+                    Status.Text = "Previous profile imported. An encrypted copy of the current profile is in the app data folder.";
+                }
+                catch (Exception error) { message.Text = error.Message; }
+                finally
+                {
+                    password.Text = "";
+                    load.IsEnabled = true;
+                }
+            };
+            await Navigation.PushAsync(page);
+        }
+        catch (Exception error) { Status.Text = error.Message; }
     }
 
     private async Task OpenAsync(Func<string, Task> action)
@@ -130,8 +256,9 @@ public partial class MainPage : ContentPage
             return;
         var item = Find(profile.ReadProjects(), "projects", Projects.SelectedItem);
         ProjectName.Text = (string?)item?["name"] ?? "";
+        ProjectHeading.Text = item is null ? "New project" : ProjectName.Text;
         Repository.Text = (string?)item?["repoPath"] ?? "";
-        TaskPanel.IsVisible = item is not null;
+        TaskPanel.IsVisible = section == "Tasks" && item is not null;
         Tasks.ItemsSource = item is null ? null : Choices(item, "tasks", "title");
         OnNewTask(sender, e);
     }
@@ -260,6 +387,8 @@ public partial class MainPage : ContentPage
             save(document);
             var choices = Choices(document, field, label);
             picker.ItemsSource = choices;
+            if (picker == Projects)
+                RefreshProjectCards();
             picker.SelectedItem = choices.Find(choice => choice.Id == (string?)item["id"]);
             Status.Text = "Saved.";
         }

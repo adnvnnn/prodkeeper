@@ -1,44 +1,69 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             x:Class="ProdKeeper.MainPage">
-    <Grid RowDefinitions="Auto,*" Padding="24" RowSpacing="20">
-        <Grid ColumnDefinitions="*,Auto">
-            <Label Text="ProdKeeper" FontSize="26" FontAttributes="Bold" />
-            <Button x:Name="LockButton" Grid.Column="1" Text="Lock" Clicked="OnLock" IsVisible="False" />
+             x:Class="ProdKeeper.MainPage"
+             NavigationPage.HasNavigationBar="False">
+    <Grid RowDefinitions="Auto,*">
+        <Grid x:Name="TopBar" ColumnDefinitions="*,Auto" HeightRequest="48" Padding="20,0" IsVisible="False">
+            <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                <HorizontalStackLayout x:Name="NavigationTabs" Spacing="8">
+                    <Button Text="Projects" CommandParameter="Projects" Style="{StaticResource NavButton}" Clicked="OnSection" />
+                    <Button Text="Tasks" CommandParameter="Tasks" Style="{StaticResource NavButton}" Clicked="OnSection" />
+                    <Button Text="History" CommandParameter="History" Style="{StaticResource NavButton}" Clicked="OnSection" />
+                    <Button Text="Reports" Style="{StaticResource NavButton}" Clicked="OnReports" />
+                    <Button Text="Vault" CommandParameter="Vault" Style="{StaticResource NavButton}" Clicked="OnSection" />
+                    <Button Text="Settings" CommandParameter="Settings" Style="{StaticResource NavButton}" Clicked="OnSection" />
+                </HorizontalStackLayout>
+            </ScrollView>
+            <Button x:Name="LockButton" Grid.Column="1" Text="Lock" Style="{StaticResource NavButton}" Clicked="OnLock" />
+            <BoxView Grid.ColumnSpan="2" HeightRequest="1" VerticalOptions="End"
+                     Color="{AppThemeBinding Dark=#1E1E22, Light=#E5E5E9}" InputTransparent="True" />
         </Grid>
         <ScrollView Grid.Row="1">
-            <VerticalStackLayout Spacing="16">
-                <VerticalStackLayout x:Name="LoginPanel" Spacing="12" MaximumWidthRequest="420">
-                    <Label x:Name="LoginTitle" FontSize="22" />
-                    <Entry x:Name="Password" Placeholder="Master password" IsPassword="True" />
-                    <Entry x:Name="ConfirmPassword" Placeholder="Confirm master password" IsPassword="True" />
-                    <Button x:Name="OpenButton" Clicked="OnOpenProfile" />
-                    <Button x:Name="ImportButton" Text="Import encrypted backup" Clicked="OnImport" />
-                </VerticalStackLayout>
+            <VerticalStackLayout Spacing="16" Padding="40,30,40,48" MaximumWidthRequest="1180">
+                <Border x:Name="LoginPanel" MaximumWidthRequest="420" HorizontalOptions="Center" Padding="24"
+                        Stroke="{AppThemeBinding Dark=#2B2B31, Light=#D3D3DA}"
+                        BackgroundColor="{AppThemeBinding Dark=#101012, Light=#FFFFFF}">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="ProdKeeper" FontSize="26" FontAttributes="Bold" />
+                        <Label x:Name="LoginTitle" FontSize="20" />
+                        <Entry x:Name="Password" Placeholder="Master password" IsPassword="True" />
+                        <Entry x:Name="ConfirmPassword" Placeholder="Confirm master password" IsPassword="True" />
+                        <Button x:Name="OpenButton" Style="{StaticResource PrimaryButton}" Clicked="OnOpenProfile" />
+                        <Button x:Name="ImportButton" Text="Import encrypted backup" Clicked="OnImport" />
+                        <Button x:Name="BrowsePrevious" Text="Find previous profile" Clicked="OnBrowsePrevious" />
+                    </VerticalStackLayout>
+                </Border>
 
                 <VerticalStackLayout x:Name="WorkspacePanel" IsVisible="False" Spacing="14">
-                    <HorizontalStackLayout Spacing="10">
-                        <Button Text="Export encrypted backup" Clicked="OnExport" />
-                        <Button Text="Change master password" Clicked="OnPasswordSettings" />
-                        <Button Text="Reports" Clicked="OnReports" />
-                    </HorizontalStackLayout>
-                    <Label Text="Projects" FontSize="22" FontAttributes="Bold" />
-                    <Picker x:Name="Projects" Title="Select a project" SelectedIndexChanged="OnProjectSelected" />
+                    <Label x:Name="SectionTitle" FontSize="22" FontAttributes="Bold" />
+                    <VerticalStackLayout x:Name="SettingsPanel" Spacing="10" IsVisible="False">
+                        <Button Text="Export encrypted backup" Clicked="OnExport" HorizontalOptions="Start" />
+                        <Button Text="Import previous profile" Clicked="OnRestorePrevious" HorizontalOptions="Start" />
+                        <Button Text="Change master password" Clicked="OnPasswordSettings" HorizontalOptions="Start" />
+                    </VerticalStackLayout>
+                    <Label x:Name="HistoryPanel" IsVisible="False" />
+                    <VerticalStackLayout x:Name="ProjectSelector" Spacing="12">
+                        <VerticalStackLayout x:Name="ProjectCards" Spacing="8" />
+                        <Picker x:Name="Projects" Title="Select a project" SelectedIndexChanged="OnProjectSelected" />
+                    </VerticalStackLayout>
+                    <VerticalStackLayout x:Name="ProjectEditor" Spacing="12">
+                    <Label x:Name="ProjectHeading" FontSize="18" FontAttributes="Bold" Text="New project" />
                     <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="10">
                         <Entry x:Name="ProjectName" Placeholder="Project name" />
                         <Entry x:Name="Repository" Grid.Column="1" Placeholder="Local repository path" />
-                        <Button Grid.Column="2" Text="Save project" Clicked="OnSaveProject" />
+                        <Button Grid.Column="2" Text="Save project" Style="{StaticResource PrimaryButton}" Clicked="OnSaveProject" />
                     </Grid>
-                    <HorizontalStackLayout Spacing="10">
+                    <FlexLayout Wrap="Wrap" Direction="Row" AlignItems="Center">
                         <Button Text="New project" Clicked="OnNewProject" />
                         <Button Text="Git status" Clicked="OnGitStatus" />
                         <Button Text="Git operations" Clicked="OnGitOperations" />
                         <Button Text="Project operations" Clicked="OnProjectOperations" />
                         <Button Text="GitHub" Clicked="OnGitHub" />
                         <Button Text="Feature flags" Clicked="OnFeatureFlags" />
-                    </HorizontalStackLayout>
+                    </FlexLayout>
                     <Label x:Name="GitOutput" FontFamily="Consolas" />
+                    </VerticalStackLayout>
                     <VerticalStackLayout x:Name="TaskPanel" IsVisible="False" Spacing="8">
                         <HorizontalStackLayout Spacing="8">
                             <Label Text="Tasks" FontSize="20" FontAttributes="Bold" />
@@ -52,8 +77,7 @@
                             <Button Grid.Column="3" Text="New task" Clicked="OnNewTask" />
                         </Grid>
                     </VerticalStackLayout>
-                    <BoxView HeightRequest="1" Color="Gray" />
-                    <Label Text="Vault" FontSize="22" FontAttributes="Bold" />
+                    <VerticalStackLayout x:Name="VaultPanel" Spacing="12" IsVisible="False">
                     <Picker x:Name="VaultEntries" Title="Select a vault entry" SelectedIndexChanged="OnVaultSelected" />
                     <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="10">
                         <Entry x:Name="VaultLabel" Placeholder="Label" />
@@ -66,6 +90,7 @@
                         <Button Text="Reveal secret" Clicked="OnRevealVault" />
                         <Button Text="Delete entry" Clicked="OnDeleteVault" />
                     </HorizontalStackLayout>
+                    </VerticalStackLayout>
                 </VerticalStackLayout>
 
                 <Label x:Name="Status" />

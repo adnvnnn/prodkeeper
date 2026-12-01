@@ -49,7 +49,7 @@ public sealed class ProjectOperations
         using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         var status = (int)response.StatusCode;
         var expected = Text(endpoint, "expect");
-        var ok = expected.Length == 0 ? status < 400 : int.TryParse(expected, out var code) && status == code;
+        var ok = expected.Length == 0 ? response.IsSuccessStatusCode : int.TryParse(expected, out var code) && status == code;
         var keyword = Text(endpoint, "keyword");
         if (keyword.Length != 0)
         {

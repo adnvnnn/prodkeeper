@@ -89,6 +89,52 @@ public sealed class EncryptedProfile(string path) : IDisposable
         }
     }
 
+    public static bool HasPreviousProfile(string directory) =>
+        File.Exists(Path.Combine(directory, "security.json"));
+
+    public void ImportPrevious(string directory, string password, bool preserveCurrent = false)
+    {
+        if (Exists && (!preserveCurrent || !IsUnlocked))
+            throw new InvalidOperationException("Unlock the current profile before importing a previous one.");
+
+        JsonObject Read(string filename) =>
+            RequireObject(JsonNode.Parse(File.ReadAllText(Path.Combine(directory, filename))), filename);
+
+        var profile = new JsonObject
+        {
+            ["kind"] = "prodkeeper-backup",
+            ["v"] = 2,
+            ["security"] = Read("security.json"),
+            ["vault"] = Read("vault.enc"),
+            ["data"] = File.Exists(Path.Combine(directory, "data.enc")) ? Read("data.enc") : null
+        };
+
+        byte[] derived;
+        try { derived = Validate(profile, password); }
+        catch (AuthenticationTagMismatchException)
+        {
+            throw new InvalidOperationException("The previous password is incorrect or the previous profile is damaged.");
+        }
+
+        try
+        {
+            var replace = preserveCurrent && Exists;
+            if (replace)
+            {
+                var backup = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!,
+                    $"profile-before-import-{Guid.NewGuid():N}.pkbak");
+                File.Copy(path, backup, overwrite: false);
+            }
+            Write(profile, replace);
+            SetUnlocked(profile, derived);
+        }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(derived);
+            throw;
+        }
+    }
+
     public void Export(string destination)
     {
         if (!IsUnlocked)
