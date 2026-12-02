@@ -18,26 +18,15 @@ public partial class MainPage : ContentPage
         this.previousProfile = previousProfile;
         VaultKind.ItemsSource = new[] { "Server / SSH", "Database", "API key / token", "Environment variable", "Panel / website", "Other" };
         VaultKind.SelectedIndex = VaultKinds.Length - 1;
-        TaskStatus.ItemsSource = new[] { "Backlog", "To do", "In progress", "Done" };
+        ProjectPriorityInput.ItemsSource = new[] { "Low", "Normal", "High" };
         Refresh();
     }
 
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        if (profile.IsUnlocked && Projects.SelectedItem is Choice choice)
-        {
-            var project = Find(profile.ReadProjects(), "projects", choice);
-            if (project is not null)
-            {
-                var selected = (Tasks.SelectedItem as Choice)?.Id;
-                var choices = Choices(project, "tasks", "title");
-                Tasks.ItemsSource = choices;
-                Tasks.SelectedItem = choices.Find(task => task.Id == selected);
-            }
-            if (section is "Project" or "Tasks")
-                RenderTasks();
-        }
+        if (profile.IsUnlocked && TaskPanel.IsVisible)
+            RenderTasks();
     }
 
     private void Refresh()
@@ -47,11 +36,7 @@ public partial class MainPage : ContentPage
         MainScroll.IsVisible = unlocked;
         WorkspacePanel.IsVisible = unlocked;
         TopBar.IsVisible = unlocked;
-        if (Application.Current is { } app)
-        {
-            var theme = unlocked ? (string?)profile.ReadProjects()["settings"]?["theme"] : "dark";
-            app.UserAppTheme = theme switch { "light" => AppTheme.Light, "system" => AppTheme.Unspecified, _ => AppTheme.Dark };
-        }
+        ApplyTheme(unlocked ? (string?)profile.ReadProjects()["settings"]?["theme"] : "dark");
         var previousFound = previousProfile is not null && !profile.Exists;
         var setup = !profile.Exists && !previousFound;
         LoginTitle.Text = setup ? "Create master password" : "Unlock";
@@ -61,9 +46,6 @@ public partial class MainPage : ContentPage
         ConfirmPassword.IsVisible = !profile.Exists && !previousFound;
         ImportButton.IsVisible = BrowsePrevious.IsVisible = !profile.Exists;
         TaskPanel.IsVisible = false;
-        Tasks.ItemsSource = null;
-        if (!unlocked)
-            TaskTitle.Text = "";
         Projects.ItemsSource = unlocked ? Choices(profile.ReadProjects(), "projects", "name") : null;
         VaultEntries.ItemsSource = unlocked ? Choices(profile.ReadVault(), "entries", "label") : null;
         RefreshProjectCards();
@@ -79,6 +61,8 @@ public partial class MainPage : ContentPage
 
     private void ShowSection(string destination)
     {
+        SetSectionContent(null);
+        projectTab = "tasks";
         section = destination;
         Status.Text = "";
         _ = MainScroll.ScrollToAsync(0, 0, false);
@@ -86,15 +70,15 @@ public partial class MainPage : ContentPage
         {
             "Project" => (Projects.SelectedItem as Choice)?.Label,
             "History" => "Operation history",
+            "Vault" => "Password vault",
             _ => section
         };
-        foreach (var button in NavigationTabs.Children.OfType<Button>())
+        foreach (var tab in NavigationTabs.Children.OfType<Grid>())
         {
-            var selected = string.Equals(button.CommandParameter as string, section, StringComparison.Ordinal);
-            button.FontAttributes = selected ? FontAttributes.Bold : FontAttributes.None;
-            button.SetAppThemeColor(Button.TextColorProperty,
-                Color.FromArgb(selected ? "#151517" : "#62646D"),
-                Color.FromArgb(selected ? "#EDEDEF" : "#8E9099"));
+            var button = tab.Children.OfType<Button>().Single();
+            var selected = Equals(button.CommandParameter, section == "Project" ? "Projects" : section);
+            button.Style = WorkspaceStyle.Get(selected ? "SelectedTab" : "NavButton");
+            tab.Children.OfType<BoxView>().Single().IsVisible = selected;
         }
         ProjectSelector.IsVisible = section == "Projects";
         ProjectCards.IsVisible = section == "Projects";
@@ -102,11 +86,18 @@ public partial class MainPage : ContentPage
         ProjectsActions.IsVisible = section == "Projects";
         ProjectEditor.IsVisible = false;
         ProjectDetails.IsVisible = section == "Project";
+        ProjectActions.IsVisible = section == "Project";
         TaskPanel.IsVisible = section is "Project" or "Tasks";
-        TaskEditor.IsVisible = false;
         if (section == "Project")
+        {
             RenderProjectDetails();
-        if (TaskPanel.IsVisible)
+            ShowProjectTab("tasks");
+        }
+        if (section == "Reports")
+            SetSectionContent(new ReportsPage(this, profile));
+        if (section == "Projects")
+            ProjectsActions.IsVisible = Projects.ItemsSource?.Count > 0;
+        if (section == "Tasks")
             RenderTasks();
         HistoryPanel.IsVisible = section == "History";
         VaultPanel.IsVisible = section == "Vault";
@@ -116,6 +107,14 @@ public partial class MainPage : ContentPage
             RenderVault();
         if (HistoryPanel.IsVisible)
             RenderHistory();
+        if (SettingsPanel.IsVisible)
+            RenderSettings();
+    }
+
+    private static void ApplyTheme(string? theme)
+    {
+        if (Application.Current is { } app)
+            app.UserAppTheme = theme switch { "light" => AppTheme.Light, "system" => AppTheme.Unspecified, _ => AppTheme.Dark };
     }
 
     private static List<Choice> Choices(JsonObject document, string collection, string label) =>
@@ -262,6 +261,10 @@ public partial class MainPage : ContentPage
 
     private void OnLock(object? sender, EventArgs e)
     {
+        CloseDialog();
+        foreach (var command in runningCommands.Values)
+            command.Console.Deactivate();
+        SetSectionContent(null);
         repositorySummary.Clear();
         TaskOverview.Children.Clear();
         ProjectDetails.Children.Clear();
@@ -283,69 +286,8 @@ public partial class MainPage : ContentPage
             return;
         var item = Find(profile.ReadProjects(), "projects", Projects.SelectedItem);
         ProjectName.Text = (string?)item?["name"] ?? "";
-        ProjectHeading.Text = item is null ? "New project" : ProjectName.Text;
+        ProjectPriorityInput.SelectedIndex = item is null ? 1 : ProjectPriority(item);
         Repository.Text = (string?)item?["repoPath"] ?? "";
-        Tasks.ItemsSource = item is null ? null : Choices(item, "tasks", "title");
-        OnNewTask(sender, e);
-    }
-
-    private void OnTaskSelected(object? sender, EventArgs e)
-    {
-        if (!profile.IsUnlocked)
-            return;
-        var project = Find(profile.ReadProjects(), "projects", Projects.SelectedItem);
-        var task = project is null ? null : Find(project, "tasks", Tasks.SelectedItem);
-        TaskTitle.Text = (string?)task?["title"] ?? "";
-        TaskStatus.SelectedIndex = task is null ? 0 : Array.IndexOf(TaskStates, (string?)task["status"]);
-    }
-
-    private void OnNewTask(object? sender, EventArgs e)
-    {
-        Tasks.SelectedIndex = -1;
-        TaskTitle.Text = "";
-        TaskStatus.SelectedIndex = 0;
-    }
-
-    private void OnSaveTask(object? sender, EventArgs e)
-    {
-        try
-        {
-            var title = TaskTitle.Text?.Trim();
-            if (string.IsNullOrEmpty(title) || TaskStatus.SelectedIndex < 0)
-                throw new ArgumentException("Enter a task title and choose a status.");
-            var document = profile.ReadProjects();
-            var project = Find(document, "projects", Projects.SelectedItem);
-            if (project is null)
-                return;
-            var items = (JsonArray)(project["tasks"] ??= new JsonArray());
-            var task = Find(project, "tasks", Tasks.SelectedItem);
-            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            if (task is null)
-            {
-                var number = (int?)project["taskSeq"] ?? 0;
-                foreach (var existing in items.OfType<JsonObject>())
-                    number = Math.Max(number, (int?)existing["num"] ?? 0);
-                project["taskSeq"] = ++number;
-                task = new JsonObject
-                {
-                    ["id"] = Guid.NewGuid().ToString(), ["num"] = number,
-                    ["createdAt"] = now, ["priority"] = 1, ["estimate"] = 0,
-                    ["sprintId"] = "", ["branch"] = "", ["branchAt"] = 0
-                };
-                items.Add(task);
-            }
-
-            ChangeTaskStatus(task, TaskStates[TaskStatus.SelectedIndex], now);
-            task["title"] = title;
-            profile.SaveProjects(document);
-            var choices = Choices(project, "tasks", "title");
-            Tasks.ItemsSource = choices;
-            Tasks.SelectedItem = choices.Find(choice => choice.Id == (string?)task["id"]);
-            TaskEditor.IsVisible = false;
-            RenderTasks();
-            Status.Text = "Saved.";
-        }
-        catch (Exception error) { Status.Text = error.Message; }
     }
 
     private void OnVaultSelected(object? sender, EventArgs e)
@@ -355,33 +297,91 @@ public partial class MainPage : ContentPage
         var kind = Array.IndexOf(VaultKinds, (string?)selected?["kind"]);
         VaultKind.SelectedIndex = kind < 0 ? VaultKinds.Length - 1 : kind;
         VaultSecret.Text = "";
+        VaultSecret.IsPassword = true;
+        VaultSecret.Placeholder = !string.IsNullOrEmpty((string?)selected?["secret"]) ? "Leave blank to keep stored secret" : "Secret";
+        VaultUser.Text = (string?)selected?["username"] ?? "";
+        VaultUrl.Text = (string?)selected?["url"] ?? "";
+        VaultVariable.Text = (string?)selected?["envName"] ?? "";
     }
 
     private void OnNewProject(object? sender, EventArgs e)
     {
         Projects.SelectedIndex = -1;
-        ProjectHeading.Text = "New project";
-        ProjectEditor.IsVisible = true;
-        ProjectName.Text = Repository.Text = "";
+        ShowProjectEditor();
     }
     private void OnNewVault(object? sender, EventArgs e)
     {
         VaultEntries.SelectedIndex = -1;
-        VaultEditor.IsVisible = true;
         VaultLabel.Text = VaultSecret.Text = "";
-        VaultKind.SelectedIndex = VaultKinds.Length - 1;
+        VaultKind.SelectedIndex = 0;
+        ShowVaultEditor("New vault item");
+    }
+
+    private void ShowProjectEditor()
+    {
+        OnProjectSelected(null, EventArgs.Empty);
+        WorkspacePanel.Children.Remove(ProjectEditor);
+        ProjectEditor.IsVisible = true;
+        ProjectEditMessage.Text = "";
+        ShowDialog(Projects.SelectedItem is Choice ? "Edit project" : "New project", ProjectEditor);
+        ProjectName.Focus();
+    }
+
+    private void ShowVaultEditor(string heading)
+    {
+        OnVaultSelected(null, EventArgs.Empty);
+        if (VaultEntries.SelectedItem is null)
+            VaultKind.SelectedIndex = 0;
+        var choices = Choices(profile.ReadProjects(), "projects", "name");
+        choices.Insert(0, new Choice("", "Global"));
+        var current = Find(profile.ReadVault(), "entries", VaultEntries.SelectedItem);
+        var owner = (string?)current?["projectId"] ?? (section == "Project" ? (Projects.SelectedItem as Choice)?.Id : "");
+        VaultOwner.ItemsSource = choices;
+        VaultOwner.SelectedItem = choices.Find(choice => choice.Id == owner) ?? choices[0];
+        VaultDeleteButton.IsVisible = current is not null;
+        VaultPanel.Children.Remove(VaultEditor);
+        VaultEditor.IsVisible = true;
+        VaultEditMessage.Text = "";
+        ShowDialog(heading, VaultEditor);
+        VaultLabel.Focus();
+    }
+
+    private void OnToggleVaultSecret(object? sender, EventArgs e) => VaultSecret.IsPassword = !VaultSecret.IsPassword;
+
+    private void OnCancelDialog(object? sender, EventArgs e) => CloseDialog();
+
+    private async void OnBrowseRepository(object? sender, EventArgs e)
+    {
+        try
+        {
+            if (Window?.Handler?.PlatformView is not Microsoft.UI.Xaml.Window window)
+                return;
+            var picker = new Windows.Storage.Pickers.FolderPicker();
+            picker.FileTypeFilter.Add("*");
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(window));
+            if (await picker.PickSingleFolderAsync() is { } folder)
+                Repository.Text = folder.Path;
+        }
+        catch (Exception error) { ProjectEditMessage.Text = error.Message; }
     }
 
     private void OnSaveProject(object? sender, EventArgs e) => SaveEntry(
         Projects, profile.ReadProjects, profile.SaveProjects, "projects", "name", ProjectName.Text,
-        item => item["repoPath"] = Repository.Text?.Trim() ?? "");
+        item =>
+        {
+            item["repoPath"] = Repository.Text?.Trim() ?? "";
+            item["priority"] = Math.Max(0, ProjectPriorityInput.SelectedIndex);
+        });
 
     private void OnSaveVault(object? sender, EventArgs e) => SaveEntry(
         VaultEntries, profile.ReadVault, profile.SaveVault, "entries", "label", VaultLabel.Text,
         item =>
         {
             item["kind"] = VaultKind.SelectedIndex < 0 ? "other" : VaultKinds[VaultKind.SelectedIndex];
-            item["projectId"] ??= "";
+            item["projectId"] = (VaultOwner.SelectedItem as Choice)?.Id ?? "";
+            item["username"] = VaultUser.Text?.Trim() ?? "";
+            item["url"] = VaultUrl.Text?.Trim() ?? "";
+            item["envName"] = VaultVariable.Text?.Trim() ?? "";
             item["createdAt"] ??= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             if (!string.IsNullOrEmpty(VaultSecret.Text))
                 item["secret"] = VaultSecret.Text;
@@ -412,27 +412,19 @@ public partial class MainPage : ContentPage
             if (picker == Projects)
                 RefreshProjectCards();
             picker.SelectedItem = choices.Find(choice => choice.Id == (string?)item["id"]);
+            CloseDialog();
             if (picker == Projects)
                 ShowSection("Project");
             if (picker == VaultEntries)
             {
-                VaultEditor.IsVisible = false;
                 RenderVault();
             }
             Status.Text = "Saved.";
         }
-        catch (Exception error) { Status.Text = error.Message; }
-    }
-
-    private async void OnRevealVault(object? sender, EventArgs e)
-    {
-        try
+        catch (Exception error)
         {
-            var secret = (string?)Find(profile.ReadVault(), "entries", VaultEntries.SelectedItem)?["secret"];
-            if (!string.IsNullOrEmpty(secret))
-                await DisplayAlertAsync("Vault secret", secret, "Close");
+            (picker == Projects ? ProjectEditMessage : VaultEditMessage).Text = error.Message;
         }
-        catch (Exception error) { Status.Text = error.Message; }
     }
 
     private async void OnDeleteVault(object? sender, EventArgs e)
@@ -449,38 +441,11 @@ public partial class MainPage : ContentPage
             document["entries"]!.AsArray().Remove(item);
             profile.SaveVault(document);
             VaultEntries.ItemsSource = Choices(document, "entries", "label");
-            VaultEditor.IsVisible = false;
+            CloseDialog();
             RenderVault();
             Status.Text = "Deleted.";
         }
-        catch (Exception error) { Status.Text = error.Message; }
-    }
-
-    private async void OnSprints(object? sender, EventArgs e)
-    {
-        if (Projects.SelectedItem is Choice choice)
-        {
-            await Navigation.PushAsync(new SprintsPage(profile, choice.Id));
-        }
-    }
-
-    private async void OnReports(object? sender, EventArgs e) =>
-        await Navigation.PushAsync(new ReportsPage(profile));
-
-    private async void OnFeatureFlags(object? sender, EventArgs e)
-    {
-        if (Projects.SelectedItem is Choice choice)
-            await Navigation.PushAsync(new FeatureFlagsPage(profile, choice.Id));
-        else
-            Status.Text = "Select a project first.";
-    }
-
-    private async void OnGitHub(object? sender, EventArgs e)
-    {
-        if (Projects.SelectedItem is Choice choice)
-            await Navigation.PushAsync(new GitHubPage(profile, choice.Id));
-        else
-            Status.Text = "Select a project first.";
+        catch (Exception error) { VaultEditMessage.Text = error.Message; }
     }
 
     private async void OnExport(object? sender, EventArgs e)
@@ -523,16 +488,6 @@ public partial class MainPage : ContentPage
             finally { current.Text = replacement.Text = confirmation.Text = ""; }
         };
         await Navigation.PushAsync(new ContentPage { Title = "Master password", Content = form });
-    }
-
-    private async void OnGitOperations(object? sender, EventArgs e)
-    {
-        if (string.IsNullOrWhiteSpace(Repository.Text))
-        {
-            Status.Text = "Enter a repository path first.";
-            return;
-        }
-        await Navigation.PushAsync(new GitPage(Repository.Text.Trim()));
     }
 
 }

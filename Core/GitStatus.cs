@@ -24,6 +24,7 @@ public static class GitStatus
             "Version" => ["describe", "--tags", "--always"],
             "Status" => ["status", "--short", "--branch"],
             "Branches" => ["branch", "--all", "--verbose"],
+            "Local branches" => ["for-each-ref", "--format=%(refname:short)", "refs/heads/"],
             "Recent commits" => ["log", "-20", "--oneline", "--decorate"],
             "Tags" => ["tag", "--list", "--sort=-version:refname"],
             "Fetch" => ["fetch", "--all", "--prune"],

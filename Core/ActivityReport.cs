@@ -5,7 +5,13 @@ namespace ProdKeeper.Core;
 
 public static class ActivityReport
 {
-    public static string Summarize(JsonObject data, string? projectId, DateTime first, DateTime last)
+    public sealed record Metric(string Label, int Current, int Previous, string Detail = "");
+
+    public static string Summarize(JsonObject data, string? projectId, DateTime first, DateTime last) =>
+        Build(data, projectId, first, last).Summary;
+
+    public static (string Summary, IReadOnlyList<Metric> Metrics, IReadOnlyList<string> Completed) Build(
+        JsonObject data, string? projectId, DateTime first, DateTime last)
     {
         if (last.Date < first.Date)
             throw new ArgumentException("The end date must be on or after the start date.");
@@ -38,22 +44,29 @@ public static class ActivityReport
 
         int CountWindow(IEnumerable<JsonObject> items, string key, long lower, long upper) =>
             items.Count(item => Timestamp(item, key) is var ts && ts >= lower && ts < upper);
-        string Compare(int current, int prior) => $"{current} (previous period {prior})";
+        Metric Total(IEnumerable<JsonObject> items, string key, string label) =>
+            new(label, CountWindow(items, key, start, end), CountWindow(items, key, previous, start));
+        var metrics = new List<Metric>
+        {
+            Total(tasks, "doneAt", "Tasks completed"),
+            Total(tasks, "createdAt", "Tasks created")
+        };
 
         var text = new StringBuilder();
         text.AppendLine($"{first:d} to {last:d}");
         text.AppendLine();
-        text.AppendLine($"Tasks created: {Compare(CountWindow(tasks, "createdAt", start, end), CountWindow(tasks, "createdAt", previous, start))}");
-        text.AppendLine($"Tasks completed: {Compare(CountWindow(tasks, "doneAt", start, end), CountWindow(tasks, "doneAt", previous, start))}");
         foreach (var (kind, label) in new[] { ("deploy", "Deploys"), ("backup", "Backups"), ("dbupdate", "Database updates"), ("publish", "Publishes") })
         {
             var related = runs.Where(item => ProjectOperations.Text(item, "k") == kind).ToArray();
             var successes = related.Where(item => ProjectOperations.Text(item, "s") == "ok").ToArray();
             var total = CountWindow(related, "t", start, end);
             var successful = CountWindow(successes, "t", start, end);
-            var rate = total == 0 ? "" : $" · {successful * 100d / total:F1}% succeeded";
-            text.AppendLine($"{label}: {Compare(total, CountWindow(related, "t", previous, start))}{rate}");
+            var rate = total == 0 ? "" : $"{successful * 100d / total:F1}% succeeded";
+            metrics.Add(new Metric(label, total, CountWindow(related, "t", previous, start), rate));
         }
+        foreach (var metric in metrics)
+            text.AppendLine($"{metric.Label}: {metric.Current} (previous period {metric.Previous})" +
+                (metric.Detail.Length == 0 ? "" : $" · {metric.Detail}"));
         var healthCount = CountWindow(checks, "t", start, end);
         if (healthCount > 0)
         {
@@ -62,13 +75,17 @@ public static class ActivityReport
         }
 
         var closed = projects.SelectMany(project => Items(project, "sprints")).ToArray();
-        text.AppendLine($"Sprints closed: {Compare(CountWindow(closed, "closedAt", start, end), CountWindow(closed, "closedAt", previous, start))}");
+        var sprints = Total(closed, "closedAt", "Sprints closed");
+        metrics.Add(sprints);
+        text.AppendLine($"{sprints.Label}: {sprints.Current} (previous period {sprints.Previous})");
         text.AppendLine();
         text.AppendLine("Completed tasks");
-        foreach (var task in tasks.Where(item => Timestamp(item, "doneAt") >= start && Timestamp(item, "doneAt") < end)
-                     .OrderByDescending(item => Timestamp(item, "doneAt")))
-            text.AppendLine(ProjectOperations.Text(task, "title"));
-        return text.ToString().TrimEnd();
+        var completed = tasks.Where(item => Timestamp(item, "doneAt") >= start && Timestamp(item, "doneAt") < end)
+            .OrderByDescending(item => Timestamp(item, "doneAt"))
+            .Select(task => ProjectOperations.Text(task, "title")).ToArray();
+        foreach (var title in completed)
+            text.AppendLine(title);
+        return (text.ToString().TrimEnd(), metrics, completed);
     }
 
     private static long LocalMilliseconds(DateTime date) =>

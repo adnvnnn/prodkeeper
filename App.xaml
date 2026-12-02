@@ -3,36 +3,150 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="ProdKeeper.App">
     <Application.Resources>
-        <Style TargetType="ContentPage">
+        <Style TargetType="ContentPage" ApplyToDerivedTypes="True">
             <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#0A0A0B, Light=#F6F6F7}" />
         </Style>
         <Style TargetType="Label">
             <Setter Property="TextColor" Value="{AppThemeBinding Dark=#EDEDEF, Light=#151517}" />
             <Setter Property="FontSize" Value="14" />
         </Style>
-        <Style TargetType="Button">
+        <Style x:Key="PageHeading" TargetType="Label">
+            <Setter Property="FontSize" Value="22" />
+            <Setter Property="FontAttributes" Value="Bold" />
+            <Setter Property="VerticalOptions" Value="Center" />
+        </Style>
+        <Style x:Key="Surface" TargetType="Border">
+            <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#101012, Light=#FFFFFF}" />
+            <Setter Property="Stroke" Value="{AppThemeBinding Dark=#1E1E22, Light=#E5E5E9}" />
+            <Setter Property="StrokeShape" Value="RoundRectangle 6" />
+            <Setter Property="StrokeThickness" Value="1" />
+        </Style>
+        <Style x:Key="RaisedSurface" TargetType="Border" BasedOn="{StaticResource Surface}">
+            <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#151518, Light=#F6F6F8}" />
+        </Style>
+        <Style x:Key="StandardButton" TargetType="Button">
             <Setter Property="TextColor" Value="{AppThemeBinding Dark=#EDEDEF, Light=#151517}" />
-            <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#151518, Light=#FFFFFF}" />
+            <Setter Property="BackgroundColor" Value="Transparent" />
             <Setter Property="BorderColor" Value="{AppThemeBinding Dark=#2B2B31, Light=#D3D3DA}" />
             <Setter Property="BorderWidth" Value="1" />
             <Setter Property="CornerRadius" Value="5" />
             <Setter Property="Padding" Value="13,5" />
             <Setter Property="MinimumHeightRequest" Value="34" />
             <Setter Property="FontSize" Value="14" />
+            <Setter Property="VisualStateManager.VisualStateGroups">
+                <VisualStateGroupList>
+                    <VisualStateGroup Name="CommonStates">
+                        <VisualState Name="Normal" />
+                        <VisualState Name="PointerOver">
+                            <VisualState.Setters>
+                                <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#1C1C20, Light=#EBEBEE}" />
+                                <Setter Property="BorderColor" Value="{AppThemeBinding Dark=#5C5E67, Light=#92949D}" />
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState Name="Disabled">
+                            <VisualState.Setters>
+                                <Setter Property="Opacity" Value="0.4" />
+                            </VisualState.Setters>
+                        </VisualState>
+                    </VisualStateGroup>
+                </VisualStateGroupList>
+            </Setter>
         </Style>
-        <Style x:Key="PrimaryButton" TargetType="Button">
+        <Style TargetType="Button" BasedOn="{StaticResource StandardButton}" />
+        <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource StandardButton}">
             <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#EDEDEF, Light=#151517}" />
             <Setter Property="TextColor" Value="{AppThemeBinding Dark=#0A0A0B, Light=#FFFFFF}" />
-            <Setter Property="CornerRadius" Value="5" />
-            <Setter Property="Padding" Value="13,5" />
-            <Setter Property="MinimumHeightRequest" Value="34" />
+            <Setter Property="BorderWidth" Value="0" />
+            <Setter Property="FontAttributes" Value="Bold" />
+            <Setter Property="VisualStateManager.VisualStateGroups">
+                <VisualStateGroupList>
+                    <VisualStateGroup Name="CommonStates">
+                        <VisualState Name="Normal" />
+                        <VisualState Name="PointerOver">
+                            <VisualState.Setters>
+                                <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#FFFFFF, Light=#000000}" />
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState Name="Disabled">
+                            <VisualState.Setters>
+                                <Setter Property="Opacity" Value="0.4" />
+                            </VisualState.Setters>
+                        </VisualState>
+                    </VisualStateGroup>
+                </VisualStateGroupList>
+            </Setter>
         </Style>
-        <Style x:Key="NavButton" TargetType="Button">
-            <Setter Property="BackgroundColor" Value="Transparent" />
+        <Style x:Key="NavButton" TargetType="Button" BasedOn="{StaticResource StandardButton}">
             <Setter Property="TextColor" Value="{AppThemeBinding Dark=#8E9099, Light=#62646D}" />
-            <Setter Property="Padding" Value="12,0" />
-            <Setter Property="HeightRequest" Value="46" />
+            <Setter Property="BorderWidth" Value="0" />
+            <Setter Property="Padding" Value="3,0" />
+            <Setter Property="HeightRequest" Value="40" />
             <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="VisualStateManager.VisualStateGroups">
+                <VisualStateGroupList>
+                    <VisualStateGroup Name="CommonStates">
+                        <VisualState Name="Normal" />
+                        <VisualState Name="PointerOver">
+                            <VisualState.Setters>
+                                <Setter Property="TextColor" Value="{AppThemeBinding Dark=#EDEDEF, Light=#151517}" />
+                                <Setter Property="BackgroundColor" Value="Transparent" />
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState Name="Disabled">
+                            <VisualState.Setters>
+                                <Setter Property="Opacity" Value="0.4" />
+                            </VisualState.Setters>
+                        </VisualState>
+                    </VisualStateGroup>
+                </VisualStateGroupList>
+            </Setter>
+        </Style>
+        <Style x:Key="TabIndicator" TargetType="BoxView">
+            <Setter Property="Color" Value="{AppThemeBinding Dark=#EDEDEF, Light=#151517}" />
+            <Setter Property="HeightRequest" Value="2" />
+            <Setter Property="VerticalOptions" Value="End" />
+            <Setter Property="InputTransparent" Value="True" />
+        </Style>
+        <Style x:Key="SelectedTab" TargetType="Button" BasedOn="{StaticResource NavButton}">
+            <Setter Property="TextColor" Value="{AppThemeBinding Dark=#EDEDEF, Light=#151517}" />
+            <Setter Property="FontAttributes" Value="Bold" />
+        </Style>
+        <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource StandardButton}">
+            <Setter Property="TextColor" Value="{AppThemeBinding Dark=#F0525F, Light=#D62C3B}" />
+        </Style>
+        <Style x:Key="TaskCheck" TargetType="Button" BasedOn="{StaticResource StandardButton}">
+            <Setter Property="WidthRequest" Value="18" />
+            <Setter Property="HeightRequest" Value="18" />
+            <Setter Property="MinimumWidthRequest" Value="0" />
+            <Setter Property="MinimumHeightRequest" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="VerticalOptions" Value="Start" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style TargetType="Entry">
+            <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#101012, Light=#FFFFFF}" />
+            <Setter Property="TextColor" Value="{AppThemeBinding Dark=#EDEDEF, Light=#151517}" />
+            <Setter Property="PlaceholderColor" Value="{AppThemeBinding Dark=#8E9099, Light=#62646D}" />
+            <Setter Property="MinimumHeightRequest" Value="34" />
+            <Setter Property="FontSize" Value="14" />
+        </Style>
+        <Style TargetType="Editor">
+            <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#101012, Light=#FFFFFF}" />
+            <Setter Property="TextColor" Value="{AppThemeBinding Dark=#EDEDEF, Light=#151517}" />
+            <Setter Property="PlaceholderColor" Value="{AppThemeBinding Dark=#8E9099, Light=#62646D}" />
+            <Setter Property="FontSize" Value="14" />
+        </Style>
+        <Style TargetType="Picker">
+            <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#101012, Light=#FFFFFF}" />
+            <Setter Property="TextColor" Value="{AppThemeBinding Dark=#EDEDEF, Light=#151517}" />
+            <Setter Property="TitleColor" Value="{AppThemeBinding Dark=#8E9099, Light=#62646D}" />
+            <Setter Property="MinimumHeightRequest" Value="34" />
+            <Setter Property="FontSize" Value="14" />
+        </Style>
+        <Style TargetType="NavigationPage">
+            <Setter Property="BarBackgroundColor" Value="{AppThemeBinding Dark=#0A0A0B, Light=#F6F6F7}" />
+            <Setter Property="BarTextColor" Value="{AppThemeBinding Dark=#EDEDEF, Light=#151517}" />
         </Style>
     </Application.Resources>
 </Application>

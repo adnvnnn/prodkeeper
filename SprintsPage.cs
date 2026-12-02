@@ -4,34 +4,24 @@ using ProdKeeper.Core;
 
 namespace ProdKeeper;
 
-public sealed class SprintsPage : ContentPage
+public sealed class SprintsPage : WorkspaceView
 {
     private readonly EncryptedProfile profile;
     private readonly string projectId;
     private readonly Label summary = new();
     private readonly Label status = new();
 
-    public SprintsPage(EncryptedProfile profile, string projectId)
+    public SprintsPage(ContentPage host, EncryptedProfile profile, string projectId) : base(host)
     {
         this.profile = profile;
         this.projectId = projectId;
-        Title = "Sprints";
-        var start = new Button { Text = "Start sprint" };
+        var start = new Button { Text = "Start sprint", Style = WorkspaceStyle.Get("PrimaryButton") };
         start.Clicked += Start;
         var close = new Button { Text = "Close sprint" };
         close.Clicked += Close;
-        Content = new ScrollView
-        {
-            Content = new VerticalStackLayout
-            {
-                Padding = 24, Spacing = 12,
-                Children =
-                {
-                    new HorizontalStackLayout { Spacing = 8, Children = { start, close } },
-                    summary, status
-                }
-            }
-        };
+        Content = WorkspaceStyle.Stack(
+            WorkspaceStyle.Actions(start, close),
+            WorkspaceStyle.Section("Sprint history", summary, status));
         Refresh();
     }
 
@@ -61,6 +51,8 @@ public sealed class SprintsPage : ContentPage
         });
         summary.Text = string.Join("\n\n", lines);
         if (summary.Text.Length == 0)
+            summary.Text = "No sprints yet";
+        if (summary.Text.Length == 0)
             summary.Text = "No sprints yet.";
     }
 
@@ -71,13 +63,13 @@ public sealed class SprintsPage : ContentPage
             status.Text = "Close the active sprint first.";
             return;
         }
-        var name = await DisplayPromptAsync("Start sprint", "Sprint name");
+        var name = await Host.DisplayPromptAsync("Start sprint", "Sprint name");
         if (string.IsNullOrWhiteSpace(name))
             return;
-        var goal = await DisplayPromptAsync("Sprint goal", "What should this sprint accomplish?");
+        var goal = await Host.DisplayPromptAsync("Sprint goal", "What should this sprint accomplish?");
         if (goal is null)
             return;
-        var weeks = await DisplayPromptAsync("Sprint duration", "Number of weeks", keyboard: Keyboard.Numeric, initialValue: "2");
+        var weeks = await Host.DisplayPromptAsync("Sprint duration", "Number of weeks", keyboard: Keyboard.Numeric, initialValue: "2");
         if (!int.TryParse(weeks, out var duration) || duration is < 1 or > 12)
         {
             status.Text = "Enter a duration from 1 to 12 weeks.";
@@ -93,7 +85,7 @@ public sealed class SprintsPage : ContentPage
             var limit = (int?)data["settings"]?["sprints"] ?? 1;
             var count = Items(data, "projects").Count(item => Active(item) is not null);
             if (limit > 0 && count >= limit &&
-                !await DisplayAlertAsync("Concurrent sprint limit", "There is already an active sprint in another project.", "Start sprint", "Cancel"))
+                !await Host.DisplayAlertAsync("Concurrent sprint limit", "There is already an active sprint in another project.", "Start sprint", "Cancel"))
                 return;
             data = profile.ReadProjects();
             project = Project(data);
@@ -129,15 +121,15 @@ public sealed class SprintsPage : ContentPage
             return;
         }
 
-        var well = await DisplayPromptAsync("Sprint retrospective", "What went well?");
+        var well = await Host.DisplayPromptAsync("Sprint retrospective", "What went well?");
         if (well is null)
             return;
-        var improve = await DisplayPromptAsync("Sprint retrospective", "What should improve?");
+        var improve = await Host.DisplayPromptAsync("Sprint retrospective", "What should improve?");
         if (improve is null)
             return;
-        var actions = await DisplayPromptAsync("Sprint retrospective", "What should happen next?");
+        var actions = await Host.DisplayPromptAsync("Sprint retrospective", "What should happen next?");
         if (actions is null ||
-            !await DisplayAlertAsync("Close sprint", "Close the sprint and return unfinished tasks to the backlog?", "Close sprint", "Cancel"))
+            !await Host.DisplayAlertAsync("Close sprint", "Close the sprint and return unfinished tasks to the backlog?", "Close sprint", "Cancel"))
             return;
 
         try

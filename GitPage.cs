@@ -2,7 +2,7 @@ using ProdKeeper.Core;
 
 namespace ProdKeeper;
 
-public sealed class GitPage : ContentPage
+public sealed class GitPage : WorkspaceView
 {
     private static readonly string[] Commands =
     [
@@ -19,48 +19,62 @@ public sealed class GitPage : ContentPage
     private readonly string directory;
     private CancellationTokenSource? active;
 
-    public GitPage(string directory)
+    public GitPage(ContentPage host, string directory) : base(host)
     {
         this.directory = directory;
-        Title = "Git";
         operation.SelectedIndexChanged += (_, _) => reference.IsVisible = operation.SelectedIndex >= 7 && operation.SelectedIndex != 12;
         operation.SelectedIndex = 0;
-        run.Clicked += OnRun;
-        cancel.Clicked += (_, _) => active?.Cancel();
-        Content = new ScrollView
+        run.Clicked += async (_, _) =>
         {
-            Content = new VerticalStackLayout
-            {
-                Padding = 24, Spacing = 12,
-                Children =
-                {
-                    new Label { Text = directory }, operation, reference,
-                    new HorizontalStackLayout { Spacing = 12, Children = { run, cancel } },
-                    output
-                }
-            }
+            if (operation.SelectedItem is string command)
+                await Execute(command, reference.Text?.Trim() ?? "", operation.SelectedIndex >= 5);
+        };
+        cancel.Clicked += (_, _) => active?.Cancel();
+        run.Style = WorkspaceStyle.Get("PrimaryButton");
+        Button Quick(string caption, string command, bool confirm = false)
+        {
+            var button = new Button { Text = caption };
+            button.Clicked += async (_, _) => await Execute(command, "", confirm);
+            return button;
+        }
+        var newBranch = new Button { Text = "+ New branch" };
+        newBranch.Clicked += async (_, _) =>
+        {
+            if (active is not null)
+                return;
+            var name = await Host.DisplayPromptAsync("New branch", "Branch name", "Create", "Cancel");
+            if (!string.IsNullOrWhiteSpace(name) && IsLoaded)
+                await Execute("Create branch", name.Trim(), false);
+        };
+        Content = WorkspaceStyle.Stack(
+            WorkspaceStyle.Section("Repository", new Label { Text = directory, LineBreakMode = LineBreakMode.CharacterWrap },
+                WorkspaceStyle.Actions(Quick("Fetch", "Fetch"), Quick("Pull", "Pull", true), Quick("Push", "Push", true), newBranch),
+                operation, reference, WorkspaceStyle.Actions(run, cancel)),
+            WorkspaceStyle.Output(output));
+        Loaded += async (_, _) =>
+        {
+            if (active is null && output.Text is null)
+                await Execute("Status", "", false);
         };
     }
 
-    protected override void OnDisappearing()
+    internal override void Deactivate()
     {
         active?.Cancel();
-        base.OnDisappearing();
     }
 
-    private async void OnRun(object? sender, EventArgs e)
+    private async Task Execute(string command, string name, bool confirm)
     {
-        if (active is not null || operation.SelectedItem is not string command)
+        if (active is not null)
             return;
-        var name = reference.Text?.Trim() ?? "";
         using var request = new CancellationTokenSource();
         active = request;
         operation.IsEnabled = reference.IsEnabled = run.IsEnabled = false;
         cancel.IsEnabled = true;
         try
         {
-            if (operation.SelectedIndex >= 5 &&
-                !await DisplayAlertAsync(command, $"Run this Git operation in {directory}?", "Continue", "Cancel"))
+            if (confirm &&
+                !await Host.DisplayAlertAsync(command, $"Run this Git operation in {directory}?", "Continue", "Cancel"))
                 return;
             output.Text = await GitStatus.RunAsync(directory, command, name, request.Token);
             if (output.Text.Length == 0)

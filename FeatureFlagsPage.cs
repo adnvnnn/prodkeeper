@@ -4,7 +4,7 @@ using ProdKeeper.Core;
 
 namespace ProdKeeper;
 
-public sealed class FeatureFlagsPage : ContentPage
+public sealed class FeatureFlagsPage : WorkspaceView
 {
     private static readonly string[] Kinds = ["bool", "rollout", "ab"];
     private readonly EncryptedProfile profile;
@@ -20,11 +20,10 @@ public sealed class FeatureFlagsPage : ContentPage
     private readonly Entry path = new() { Placeholder = "config/flags.{env}.json" };
     private readonly Label status = new();
 
-    public FeatureFlagsPage(EncryptedProfile profile, string projectId)
+    public FeatureFlagsPage(ContentPage host, EncryptedProfile profile, string projectId) : base(host)
     {
         this.profile = profile;
         this.projectId = projectId;
-        Title = "Feature flags";
         var project = Project(profile.ReadProjects());
         path.Text = ProjectOperations.Text(project, "flagsFile");
         environments.ItemsSource = FeatureFlags.Environments(project).Select(env =>
@@ -34,22 +33,15 @@ public sealed class FeatureFlagsPage : ContentPage
         environments.SelectedIndexChanged += (_, _) => RefreshForm();
         RefreshFlags();
 
-        Content = new ScrollView
-        {
-            Content = new VerticalStackLayout
-            {
-                Padding = 24, Spacing = 10,
-                Children =
-                {
-                    flags, Button("New flag", (_, _) => { flags.SelectedIndex = -1; RefreshForm(); }),
-                    key, description, kind, variants, environments,
-                    new HorizontalStackLayout { Children = { new Label { Text = "Enabled" }, enabled } },
-                    percent,
-                    new HorizontalStackLayout { Spacing = 10, Children = { Button("Save flag", (_, _) => Save()), Button("Delete flag", Delete) } },
-                    path, Button("Write JSON files", Write), status
-                }
-            }
-        };
+        var save = Button("Save flag", (_, _) => Save());
+        save.Style = WorkspaceStyle.Get("PrimaryButton");
+        Content = WorkspaceStyle.Stack(
+            WorkspaceStyle.Section("Flag configuration",
+                flags, WorkspaceStyle.Actions(Button("New flag", (_, _) => { flags.SelectedIndex = -1; RefreshForm(); })),
+                key, description, kind, variants, environments,
+                WorkspaceStyle.Actions(new Label { Text = "Enabled" }, enabled), percent,
+                WorkspaceStyle.Actions(save, Button("Delete flag", Delete))),
+            WorkspaceStyle.Section("JSON output", path, WorkspaceStyle.Actions(Button("Write JSON files", Write)), status));
     }
 
     private static Button Button(string label, EventHandler handler)
@@ -127,7 +119,7 @@ public sealed class FeatureFlagsPage : ContentPage
     private async void Delete(object? sender, EventArgs e)
     {
         if (flags.SelectedItem is not Choice choice ||
-            !await DisplayAlertAsync("Delete feature flag", $"Delete {choice.Name}?", "Delete", "Cancel"))
+            !await Host.DisplayAlertAsync("Delete feature flag", $"Delete {choice.Name}?", "Delete", "Cancel"))
             return;
         try
         {
@@ -149,7 +141,7 @@ public sealed class FeatureFlagsPage : ContentPage
         {
             var pattern = path.Text?.Trim() ?? "";
             var files = FeatureFlags.BuildFiles(Project(profile.ReadProjects()), pattern);
-            if (!await DisplayAlertAsync("Write feature flags", string.Join("\n", files.Keys), "Write files", "Cancel"))
+            if (!await Host.DisplayAlertAsync("Write feature flags", string.Join("\n", files.Keys), "Write files", "Cancel"))
                 return;
             var data = profile.ReadProjects();
             files = FeatureFlags.BuildFiles(Project(data), pattern);

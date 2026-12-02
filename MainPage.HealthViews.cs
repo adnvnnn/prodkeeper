@@ -1,0 +1,111 @@
+using System.Text.Json.Nodes;
+using ProdKeeper.Core;
+using static ProdKeeper.WorkspaceStyle;
+
+namespace ProdKeeper;
+
+public partial class MainPage
+{
+    private View LiveStatus(JsonObject project)
+    {
+        var id = Field(project, "id");
+        var environments = Records(project, "envs")
+            .Where(item => Field(item, "url").Length != 0 || Field(item, "checkUrl").Length != 0).ToArray();
+        if (environments.Length == 0)
+            return Section("No monitoring URL defined", Caption("Configure website URLs and health checks in Settings."),
+                Actions(ActionButton("Open settings", () => ShowProjectTab("settings", "health"), "PrimaryButton")));
+
+        var data = profile.ReadProjects();
+        return Stack(environments.Select(endpoint =>
+        {
+            var checkId = Field(endpoint, "id");
+            var target = Field(endpoint, "checkUrl");
+            if (target.Length == 0)
+                target = Field(endpoint, "url");
+            var name = Field(endpoint, "name", target);
+            var samples = (data["checks"]?[checkId] as JsonArray ?? []).OfType<JsonObject>().ToArray();
+            var result = samples.LastOrDefault();
+            var metrics = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 10 };
+            View Metric(string label, string value) =>
+                new VerticalStackLayout { Spacing = 3, Children = { Caption(label), new Label { Text = value, FontAttributes = FontAttributes.Bold } } };
+            var statusCode = result is null ? "" : Field(result, "s");
+            metrics.Add(Metric("Status code", statusCode is "" or "0" ? "—" : $"HTTP {statusCode}"));
+            metrics.Add(Metric("Response time", result is null ? "—" : $"{Field(result, "ms", "0")} ms"), 1);
+            metrics.Add(Metric($"Uptime ({samples.Length} checks)", samples.Length == 0 ? "—" :
+                $"{100d * samples.Count(item => (bool?)item["ok"] == true) / samples.Length:F1}%"), 2);
+            var track = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
+            foreach (var sample in samples.TakeLast(36))
+            {
+                var ok = (bool?)sample["ok"] == true;
+                var status = ok ? "Healthy" : "Check failed";
+                var detail = Field(sample, "error", Field(sample, "s") is "" or "0" ? status : $"HTTP {Field(sample, "s")}");
+                var stamp = long.TryParse(Field(sample, "t"), out var time) && time is >= 0 and <= 253402300799999
+                    ? DateTimeOffset.FromUnixTimeMilliseconds(time).ToLocalTime().ToString("g") : "";
+                var bar = ActionButton("", () => ShowDialog($"{name} · {status}", Caption(stamp), new Label { Text = detail },
+                    Actions(ActionButton("Close", CloseDialog))), "TaskCheck");
+                bar.WidthRequest = 11;
+                bar.Margin = new Thickness(0, 0, 3, 4);
+                bar.SetAppThemeColor(Button.BackgroundColorProperty, Color.FromArgb(ok ? "#138A5A" : "#D62C3B"),
+                    Color.FromArgb(ok ? "#3ECF8E" : "#F0525F"));
+                SemanticProperties.SetDescription(bar, $"{status}, {stamp}");
+                ToolTipProperties.SetText(bar, $"{stamp} · {detail}");
+                track.Children.Add(bar);
+            }
+            var check = new Button { Text = "Check now", Style = Get("PrimaryButton") };
+            check.Clicked += async (_, _) =>
+            {
+                check.IsEnabled = false;
+                try { await CheckWebsite(id, endpoint); }
+                catch (Exception error) { Status.Text = error.Message; }
+                finally { check.IsEnabled = true; }
+            };
+            var actions = new List<View> { check };
+            if (Uri.TryCreate(Field(endpoint, "url"), UriKind.Absolute, out var address) &&
+                address.Scheme is "http" or "https" && address.UserInfo.Length == 0)
+                actions.Add(ActionButton("Open site", async () =>
+                {
+                    try { await Launcher.Default.OpenAsync(address); }
+                    catch (Exception error) { Status.Text = error.Message; }
+                }));
+            return Section(name, Caption(target), metrics, track, Actions(actions.ToArray()));
+        }).ToArray());
+    }
+
+    private async Task CheckWebsite(string projectId, JsonObject endpoint)
+    {
+        var checkId = Field(endpoint, "id");
+        var started = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        HealthResult? result = null;
+        var errorMessage = "";
+        try { result = await ProjectOperations.CheckAsync(endpoint, profile.ReadVault(), projectId, default); }
+        catch (Exception error) { errorMessage = error.Message; }
+        if (!profile.IsUnlocked)
+            return;
+
+        var data = profile.ReadProjects();
+        if (!Records(data, "projects").Any(project => Field(project, "id") == projectId))
+            return;
+        var checks = (JsonObject)(data["checks"] ??= new JsonObject());
+        var samples = (JsonArray)(checks[checkId] ??= new JsonArray());
+        var finished = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        samples.Add(new JsonObject
+        {
+            ["t"] = finished, ["ok"] = result?.IsHealthy ?? false, ["ms"] = result?.ElapsedMilliseconds ?? 0,
+            ["s"] = result?.StatusCode ?? 0, ["error"] = errorMessage
+        });
+        while (samples.Count > 120)
+            samples.RemoveAt(0);
+        var history = (JsonArray)(data["history"] ??= new JsonArray());
+        history.Insert(0, new JsonObject
+        {
+            ["id"] = Guid.NewGuid().ToString(), ["projectId"] = projectId, ["kind"] = "health",
+            ["title"] = "Health check · " + Field(endpoint, "name", Field(endpoint, "url")), ["start"] = started, ["end"] = finished,
+            ["status"] = result?.IsHealthy == true ? "ok" : "fail", ["log"] = result?.ToString() ?? errorMessage
+        });
+        while (history.Count > 400)
+            history.RemoveAt(history.Count - 1);
+        profile.SaveProjects(data);
+        if (section == "Project" && projectTab == "status" && (Projects.SelectedItem as Choice)?.Id == projectId)
+            ShowProjectTab("status");
+    }
+}

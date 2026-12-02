@@ -3,7 +3,7 @@ using ProdKeeper.Core;
 
 namespace ProdKeeper;
 
-public sealed class GitHubPage : ContentPage
+public sealed class GitHubPage : WorkspaceView
 {
     private static readonly string[] Actions =
     [
@@ -29,11 +29,10 @@ public sealed class GitHubPage : ContentPage
     private readonly Button run = new() { Text = "Run" };
     private CancellationTokenSource? active;
 
-    public GitHubPage(EncryptedProfile profile, string projectId)
+    public GitHubPage(ContentPage host, EncryptedProfile profile, string projectId, bool releases) : base(host)
     {
         this.profile = profile;
         this.projectId = projectId;
-        Title = "GitHub Actions, pull requests, and releases";
         var project = Project(profile.ReadProjects());
         var previous = project["ci"] as JsonObject ?? new JsonObject();
         repository.Text = ProjectOperations.Text(previous, "repo");
@@ -54,23 +53,18 @@ public sealed class GitHubPage : ContentPage
         token.ItemsSource = choices;
         token.SelectedItem = choices.Find(choice => choice.Id == existingId);
         save.Clicked += (_, _) => Save();
+        action.ItemsSource = releases ? Actions[10..] : Actions[..10];
+        action.IsVisible = !releases;
         action.SelectedIndexChanged += (_, _) => UpdateFields();
         action.SelectedIndex = 0;
         run.Clicked += OnRun;
 
-        Content = new ScrollView
-        {
-            Content = new VerticalStackLayout
-            {
-                Padding = 24, Spacing = 10,
-                Children =
-                {
-                    repository, token, save, action, number, head, detail, title, body,
-                    new HorizontalStackLayout { Children = { option, optionText } },
-                    run, output
-                }
-            }
-        };
+        run.Style = WorkspaceStyle.Get("PrimaryButton");
+        Content = WorkspaceStyle.Stack(
+            WorkspaceStyle.Section("Repository", repository, token, WorkspaceStyle.Actions(save)),
+            WorkspaceStyle.Section(releases ? "Publish GitHub release" : "GitHub Actions and pull requests", action, number, head, detail, title, body,
+                WorkspaceStyle.Actions(option, optionText), WorkspaceStyle.Actions(run)),
+            WorkspaceStyle.Output(output));
     }
 
     private JsonObject Project(JsonObject data) =>
@@ -96,7 +90,7 @@ public sealed class GitHubPage : ContentPage
 
     private void UpdateFields()
     {
-        var index = action.SelectedIndex;
+        var index = Array.IndexOf(Actions, action.SelectedItem as string);
         number.IsVisible = index is >= 3 and <= 6 or 8 or 9;
         head.IsVisible = index is 0 or 6 or 7 or 10;
         head.Placeholder = index switch { 0 => "Filter by branch (optional)", 10 => "Existing Git tag", _ => "Branch" };
@@ -109,10 +103,9 @@ public sealed class GitHubPage : ContentPage
         option.IsChecked = false;
     }
 
-    protected override void OnDisappearing()
+    internal override void Deactivate()
     {
         active?.Cancel();
-        base.OnDisappearing();
     }
 
     private async void OnRun(object? sender, EventArgs e)
@@ -137,14 +130,14 @@ public sealed class GitHubPage : ContentPage
                     throw new InvalidOperationException("The selected vault token is unavailable.");
             }
             var api = new GitHubRepository(repo, secret);
-            var index = action.SelectedIndex;
+            var index = Array.IndexOf(Actions, command);
             var id = long.TryParse(number.Text, out var parsed) ? parsed : 0;
             var reference = head.Text?.Trim() ?? "";
             var argument = detail.Text?.Trim() ?? "";
             var name = title.Text?.Trim() ?? "";
             var notes = body.Text ?? "";
             var flag = option.IsChecked;
-            if (index >= 3 && !await DisplayAlertAsync(command, $"Apply this action to {repo}?", "Continue", "Cancel"))
+            if (index >= 3 && !await Host.DisplayAlertAsync(command, $"Apply this action to {repo}?", "Continue", "Cancel"))
                 return;
             request.Token.ThrowIfCancellationRequested();
 

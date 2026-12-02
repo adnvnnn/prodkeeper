@@ -1,10 +1,11 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using Microsoft.Maui.Layouts;
 using ProdKeeper.Core;
 
 namespace ProdKeeper;
 
-public sealed class ProjectOperationsPage : ContentPage
+public sealed class ProjectOperationsPage : WorkspaceView
 {
     private static readonly Operation[] Operations =
     [
@@ -43,9 +44,10 @@ public sealed class ProjectOperationsPage : ContentPage
 
     private readonly EncryptedProfile profile;
     private readonly string projectId;
+    private readonly Operation[] availableOperations;
     private readonly Picker category = new() { Title = "Operation" };
     private readonly Picker items = new() { Title = "Saved configuration" };
-    private readonly VerticalStackLayout form = new() { Spacing = 8 };
+    private readonly FlexLayout form = new() { Wrap = FlexWrap.Wrap, AlignItems = FlexAlignItems.Start, JustifyContent = FlexJustify.SpaceBetween };
     private readonly Label output = new() { FontFamily = "Consolas" };
     private readonly Label history = new();
     private readonly Button save = new() { Text = "Save" };
@@ -56,12 +58,19 @@ public sealed class ProjectOperationsPage : ContentPage
     private CancellationTokenSource? active;
     private bool restoring;
 
-    public ProjectOperationsPage(EncryptedProfile profile, string projectId, string operationKind = "health")
+    public ProjectOperationsPage(ContentPage host, EncryptedProfile profile, string projectId, string operationKind, string? group = null, bool consoleOnly = false) : base(host)
     {
         this.profile = profile;
         this.projectId = projectId;
-        Title = "Project operations";
-        category.ItemsSource = Operations.Select(operation => operation.Label).ToArray();
+        availableOperations = Operations.Where(operation => group switch
+        {
+            "database" => operation.Kind is "database-test" or "database-restore" or "dbupdate" or "backup",
+            "delivery" => operation.Kind is "deploy" or "publish",
+            "project-settings" => operation.Kind is "run" or "build" or "test" or "health",
+            _ => operation.Kind == operationKind
+        }).ToArray();
+        category.ItemsSource = availableOperations.Select(operation => operation.Label).ToArray();
+        category.IsVisible = availableOperations.Length > 1;
         category.SelectedIndexChanged += (_, _) => RefreshItems();
         items.SelectedIndexChanged += (_, _) => RefreshForm();
         add.Clicked += (_, _) =>
@@ -70,36 +79,42 @@ public sealed class ProjectOperationsPage : ContentPage
             RefreshForm();
         };
         save.Clicked += (_, _) => Save();
-        run.Clicked += OnRun;
+        run.Clicked += async (_, _) => await RunOperationAsync();
         stop.Clicked += (_, _) => active?.Cancel();
 
-        Content = new ScrollView
+        run.Style = WorkspaceStyle.Get("PrimaryButton");
+        var heading = group switch
         {
-            Content = new VerticalStackLayout
-            {
-                Padding = 24, Spacing = 12,
-                Children =
-                {
-                    category, items, add, form,
-                    new HorizontalStackLayout { Spacing = 10, Children = { save, run, stop } },
-                    output,
-                    new Label { Text = "Recent project operations", FontSize = 18, FontAttributes = FontAttributes.Bold },
-                    history
-                }
-            }
+            "database" => "Database operations",
+            "delivery" => "Deploy and publish",
+            "project-settings" => "Project configuration",
+            _ => availableOperations[0].Label
         };
-        category.SelectedIndex = Math.Max(0, Array.FindIndex(Operations, operation => operation.Kind == operationKind));
+        if (consoleOnly)
+        {
+            stop.Text = "Stop";
+            stop.Style = WorkspaceStyle.Get("DangerButton");
+            Content = WorkspaceStyle.Stack(WorkspaceStyle.Output(output, scrollable: true), WorkspaceStyle.Actions(stop));
+        }
+        else
+        {
+            Content = WorkspaceStyle.Stack(
+                WorkspaceStyle.Section(heading, category, WorkspaceStyle.Actions(items, add), form,
+                    WorkspaceStyle.Actions(run, save, stop)),
+                WorkspaceStyle.Output(output),
+                WorkspaceStyle.Section("Recent project operations", history));
+        }
+        category.SelectedIndex = Array.FindIndex(availableOperations, operation => operation.Kind == operationKind);
         RefreshHistory();
     }
 
-    protected override void OnDisappearing()
+    internal override void Deactivate()
     {
         if (!restoring)
             active?.Cancel();
-        base.OnDisappearing();
     }
 
-    private Operation Current => Operations[category.SelectedIndex];
+    private Operation Current => availableOperations[category.SelectedIndex];
 
     private JsonObject Project(JsonObject data) =>
         data["projects"]!.AsArray().OfType<JsonObject>().First(project => ProjectOperations.Text(project, "id") == projectId);
@@ -143,8 +158,14 @@ public sealed class ProjectOperationsPage : ContentPage
                 "command" or "planCommand" or "headers" or "envSpec" => new Editor { Text = value, AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 65 },
                 _ => new Entry { Text = value }
             };
-            form.Children.Add(new Label { Text = Labels[field] });
-            form.Children.Add(input);
+            var group = new VerticalStackLayout
+            {
+                Spacing = 5, Margin = new Thickness(0, 0, 0, 12), MinimumWidthRequest = 205,
+                Children = { new Label { Text = Labels[field] }, input }
+            };
+            FlexLayout.SetBasis(group, new FlexBasis(input is Editor ? 1f : .49f, true));
+            FlexLayout.SetGrow(group, 1);
+            form.Children.Add(group);
             controls.Add(field, input);
         }
     }
@@ -234,7 +255,7 @@ public sealed class ProjectOperationsPage : ContentPage
         catch (Exception error) { output.Text = error.Message; }
     }
 
-    private async void OnRun(object? sender, EventArgs e)
+    internal async Task RunOperationAsync()
     {
         if (active is not null)
             return;
@@ -248,14 +269,14 @@ public sealed class ProjectOperationsPage : ContentPage
 
         var operation = Current;
         if (operation.Kind == "dbupdate" &&
-            !await DisplayAlertAsync("Run database update", "Apply the saved database update command?", "Run update", "Cancel"))
+            !await Host.DisplayAlertAsync("Run database update", "Apply the saved database update command?", "Run update", "Cancel"))
             return;
         if (operation.Kind == "database-restore")
         {
             try
             {
                 var target = ProjectOperations.DatabaseTarget(settings, profile.ReadVault(), projectId);
-                var answer = await DisplayPromptAsync("Restore database",
+                var answer = await Host.DisplayPromptAsync("Restore database",
                     $"This replaces data on {target}. Type the full target name to authorize restoration.");
                 if (!string.Equals(answer?.Trim(), target, StringComparison.Ordinal))
                     return;
@@ -273,8 +294,18 @@ public sealed class ProjectOperationsPage : ContentPage
         restoring = operation.Kind == "database-restore";
         category.IsEnabled = items.IsEnabled = form.IsEnabled = save.IsEnabled = add.IsEnabled = run.IsEnabled = false;
         stop.IsEnabled = operation.Kind != "database-restore";
-        output.Text = "";
+        output.Text = "Running…";
         var buffer = new StringBuilder();
+        var consoleRefresh = Host.Dispatcher.CreateTimer();
+        consoleRefresh.Interval = TimeSpan.FromMilliseconds(120);
+        consoleRefresh.Tick += (_, _) =>
+        {
+            lock (buffer)
+            {
+                if (buffer.Length > 0)
+                    output.Text = buffer.ToString();
+            }
+        };
         var started = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var status = "fail";
         string? artifact = null;
@@ -290,6 +321,7 @@ public sealed class ProjectOperationsPage : ContentPage
             }
             else
             {
+                consoleRefresh.Start();
                 void Append(string line)
                 {
                     lock (buffer)
@@ -315,13 +347,16 @@ public sealed class ProjectOperationsPage : ContentPage
         catch (Exception error) { output.Text = error.Message; }
         finally
         {
+            consoleRefresh.Stop();
             active = null;
             restoring = false;
             category.IsEnabled = items.IsEnabled = form.IsEnabled = save.IsEnabled = add.IsEnabled = run.IsEnabled = true;
             stop.IsEnabled = false;
+            if (stop.Text == "Stop")
+                stop.IsVisible = false;
             if (profile.IsUnlocked)
             {
-                try { Record(operation, settings, started, status, artifact, healthResult); }
+                try { Record(operation, settings, started, status, artifact, healthResult, output.Text); }
                 catch (Exception error) { output.Text += "\nCould not save history. " + error.Message; }
             }
         }
@@ -333,12 +368,12 @@ public sealed class ProjectOperationsPage : ContentPage
             if (active?.IsCancellationRequested != false || !IsLoaded)
                 return false;
             if (!requireName)
-                return await DisplayAlertAsync("Approve deployment", message, "Deploy", "Cancel");
-            var answer = await DisplayPromptAsync("Approve deployment", message + "\nType the target name to authorize deployment.");
+                return await Host.DisplayAlertAsync("Approve deployment", message, "Deploy", "Cancel");
+            var answer = await Host.DisplayPromptAsync("Approve deployment", message + "\nType the target name to authorize deployment.");
             return string.Equals(answer?.Trim(), target, StringComparison.Ordinal);
         });
 
-    private void Record(Operation operation, JsonObject settings, long started, string status, string? artifact, HealthResult? healthResult)
+    private void Record(Operation operation, JsonObject settings, long started, string status, string? artifact, HealthResult? healthResult, string logText)
     {
         var data = profile.ReadProjects();
         var entries = (JsonArray)(data["history"] ??= new JsonArray());
@@ -363,7 +398,7 @@ public sealed class ProjectOperationsPage : ContentPage
         {
             ["id"] = id, ["projectId"] = projectId, ["refId"] = ProjectOperations.Text(settings, "id"),
             ["kind"] = operation.Kind, ["title"] = title, ["status"] = status,
-            ["start"] = started, ["end"] = ended, ["file"] = artifact
+            ["start"] = started, ["end"] = ended, ["file"] = artifact, ["log"] = logText
         });
         log.Add(new JsonObject
         {
