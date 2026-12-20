@@ -27,7 +27,11 @@ public partial class App : Application
             Width = 1080,
             Height = 780
         };
-        window.Destroying += (_, _) => profile.Dispose();
+        window.Destroying += (_, _) =>
+        {
+            services.GetRequiredService<MainPage>().Shutdown();
+            profile.Dispose();
+        };
         return window;
     }
 }

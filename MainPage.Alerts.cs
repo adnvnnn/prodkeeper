@@ -1,0 +1,326 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using ProdKeeper.Core;
+using static ProdKeeper.WorkspaceStyle;
+
+namespace ProdKeeper;
+
+public partial class MainPage
+{
+    private TrayService? tray;
+    private IDispatcherTimer? healthTimer;
+    private bool healthChecking;
+    private bool alertsInitialized;
+    private IReadOnlyList<AlertItem> currentAlerts = [];
+    private IReadOnlyList<AlertItem> dismissedAlerts = [];
+    private readonly HashSet<string> seenAlerts = [];
+    private CancellationTokenSource? toastToken;
+
+    private void InitializeNotifications()
+    {
+        try
+        {
+            tray = new TrayService(
+                () => MainThread.BeginInvokeOnMainThread(ActivateWindow),
+                () => MainThread.BeginInvokeOnMainThread(() => OnLock(null, EventArgs.Empty)),
+                () => MainThread.BeginInvokeOnMainThread(() => Application.Current?.Quit()));
+        }
+        catch { tray = null; }
+    }
+
+    internal void Shutdown()
+    {
+        StopHealthTimer();
+        tray?.Dispose();
+        tray = null;
+    }
+
+    private void ActivateWindow()
+    {
+        if (Window?.Handler?.PlatformView is Microsoft.UI.Xaml.Window window)
+            TrayService.Activate(WinRT.Interop.WindowNative.GetWindowHandle(window));
+        else if (Application.Current?.Windows.FirstOrDefault()?.Handler?.PlatformView is Microsoft.UI.Xaml.Window other)
+            TrayService.Activate(WinRT.Interop.WindowNative.GetWindowHandle(other));
+    }
+
+    internal void SyncAlerts(bool first = false)
+    {
+        if (!profile.IsUnlocked)
+            return;
+        try
+        {
+            var document = profile.ReadProjects();
+            var built = AlertCenter.Build(document, profile.ReadVault());
+            var dismissed = ReadDismissedAlerts(document);
+            var present = built.Select(AlertKey).ToHashSet();
+            if (dismissed.RemoveWhere(key => !present.Contains(key)) > 0)
+                SaveDismissedAlerts(document, dismissed);
+            dismissedAlerts = built.Where(alert => dismissed.Contains(AlertKey(alert))).ToArray();
+            var alerts = built.Where(alert => !dismissed.Contains(AlertKey(alert))).ToArray();
+            currentAlerts = alerts;
+            var critical = alerts.Where(alert => alert.Severity == "bad").ToArray();
+            tray?.SetStatus(critical.Length, alerts.Length - critical.Length);
+            UpdateAlertsButton();
+
+            var keys = critical.Select(AlertKey).ToHashSet();
+            var fresh = critical.Where(alert => !seenAlerts.Contains(AlertKey(alert))).ToArray();
+            seenAlerts.RemoveWhere(key => !keys.Contains(key));
+            foreach (var key in keys)
+                seenAlerts.Add(key);
+            var isFirst = first || !alertsInitialized;
+            alertsInitialized = true;
+            if (fresh.Length == 0)
+                return;
+            var settings = document["settings"] as JsonObject;
+            if ((bool?)settings?["notifyOn"] == false)
+                return;
+            var today = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (isFirst && (string?)settings?["notified"] == today)
+                return;
+            if (isFirst)
+            {
+                settings ??= (JsonObject)(document["settings"] = new JsonObject());
+                settings["notified"] = today;
+                profile.SaveProjects(document);
+            }
+            var title = fresh.Length > 1 ? $"{fresh.Length} critical alerts" : "Critical alert";
+            var body = fresh.Length > 1
+                ? string.Join("\n", fresh.Take(3).Select(alert => $"{alert.ProjectName}: {alert.Text}"))
+                : $"{fresh[0].ProjectName} — {fresh[0].Text}";
+            tray?.Notify(title, body, critical: true);
+        }
+        catch
+        {
+            alertsInitialized = true;
+        }
+    }
+
+    private static string AlertKey(AlertItem alert) => $"{alert.ProjectId}|{alert.Text}";
+
+    private static HashSet<string> ReadDismissedAlerts(JsonObject document) =>
+        ((document["settings"]?["dismissedAlerts"] as JsonArray ?? []).OfType<JsonValue>()
+            .Select(value => (string?)value)
+            .Where(value => value is not null)
+            .Select(value => value!)).ToHashSet();
+
+    private void SaveDismissedAlerts(JsonObject document, HashSet<string> keys)
+    {
+        var settings = (JsonObject)(document["settings"] ??= new JsonObject());
+        settings["dismissedAlerts"] = new JsonArray(keys.Select(key => (JsonNode)JsonValue.Create(key)!).ToArray());
+        profile.SaveProjects(document);
+    }
+
+    private void DismissAlert(AlertItem alert)
+    {
+        if (!profile.IsUnlocked)
+            return;
+        try
+        {
+            var document = profile.ReadProjects();
+            var keys = ReadDismissedAlerts(document);
+            keys.Add(AlertKey(alert));
+            SaveDismissedAlerts(document, keys);
+            CloseDialog();
+            SyncAlerts();
+            OnAlertsClicked(null, EventArgs.Empty);
+        }
+        catch (Exception error) { Status.Text = error.Message; }
+    }
+
+    private void RestoreAlert(AlertItem alert)
+    {
+        if (!profile.IsUnlocked)
+            return;
+        try
+        {
+            var document = profile.ReadProjects();
+            var keys = ReadDismissedAlerts(document);
+            keys.Remove(AlertKey(alert));
+            SaveDismissedAlerts(document, keys);
+            CloseDialog();
+            SyncAlerts();
+            OnAlertsClicked(null, EventArgs.Empty);
+        }
+        catch (Exception error) { Status.Text = error.Message; }
+    }
+
+    private void UpdateAlertsButton()
+    {
+        var count = currentAlerts.Count;
+        var critical = currentAlerts.Any(alert => alert.Severity == "bad");
+        AlertsButton.Text = count == 0 ? "Alerts" : $"Alerts ({count})";
+        AlertsButton.Style = WorkspaceStyle.Get("NavButton");
+        if (count == 0)
+        {
+            AlertsButton.ClearValue(Button.TextColorProperty);
+            ToolTipProperties.SetText(AlertsButton, "Alerts");
+        }
+        else
+        {
+            AlertsButton.SetAppThemeColor(Button.TextColorProperty,
+                Color.FromArgb(critical ? "#D62C3B" : "#B56A00"),
+                Color.FromArgb(critical ? "#F0525F" : "#E8A23A"));
+            ToolTipProperties.SetText(AlertsButton, critical
+                ? $"{count} alerts, {currentAlerts.Count(alert => alert.Severity == "bad")} critical"
+                : $"{count} warnings");
+        }
+    }
+
+    private void OnAlertsClicked(object? sender, EventArgs e)
+    {
+        if (!profile.IsUnlocked)
+            return;
+        SyncAlerts();
+        var rows = new List<View>();
+        if (currentAlerts.Count == 0)
+            rows.Add(Caption("Nothing needs attention."));
+        foreach (var alert in currentAlerts)
+            rows.Add(AlertRow(alert, dismissed: false));
+        if (dismissedAlerts.Count > 0)
+        {
+            rows.Add(Divider());
+            var heading = Caption("Dismissed");
+            heading.FontAttributes = FontAttributes.Bold;
+            rows.Add(heading);
+            foreach (var alert in dismissedAlerts)
+                rows.Add(AlertRow(alert, dismissed: true));
+        }
+        ShowDialog("Alerts", rows.ToArray());
+    }
+
+    private View AlertRow(AlertItem item, bool dismissed)
+    {
+        var row = new Grid
+        {
+            ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
+            ColumnSpacing = 10, Padding = new Thickness(4, 8)
+        };
+        var dot = new BoxView
+        {
+            WidthRequest = 8, HeightRequest = 8, CornerRadius = 4,
+            VerticalOptions = LayoutOptions.Start, Margin = new Thickness(0, 5, 0, 0)
+        };
+        dot.SetAppThemeColor(BoxView.ColorProperty,
+            Color.FromArgb(item.Severity == "bad" ? "#D62C3B" : "#B56A00"),
+            Color.FromArgb(item.Severity == "bad" ? "#F0525F" : "#E8A23A"));
+        if (dismissed)
+            dot.Opacity = 0.35;
+        row.Add(dot);
+        var text = new Label
+        {
+            Text = $"{item.ProjectName} — {item.Text}",
+            LineBreakMode = LineBreakMode.WordWrap, VerticalOptions = LayoutOptions.Center
+        };
+        if (dismissed)
+            text.Opacity = 0.65;
+        row.Add(text, 1);
+        var action = dismissed
+            ? ActionButton("Restore", () => RestoreAlert(item), "NavButton")
+            : ActionButton("Dismiss", () => DismissAlert(item), "NavButton");
+        ToolTipProperties.SetText(action, dismissed ? "Show this alert again" : "Move this alert to Dismissed");
+        row.Add(action, 2);
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += (_, _) => OpenAlert(item);
+        row.GestureRecognizers.Add(tap);
+        HoverRow(row);
+        return row;
+    }
+
+    private void OpenAlert(AlertItem alert)
+    {
+        CloseDialog();
+        if (alert.ProjectId.Length > 0 && Projects.ItemsSource is List<Choice> choices &&
+            choices.Find(choice => choice.Id == alert.ProjectId) is { } choice)
+        {
+            Projects.SelectedItem = choice;
+            taskList = false;
+            ShowSection("Project");
+            if (alert.Target != "tasks")
+                ShowProjectTab(alert.Target);
+            return;
+        }
+        ShowSection(alert.Target switch { "Tasks" => "Tasks", "Projects" => "Projects", _ => "Vault" });
+    }
+
+    private void OnOperationCompleted(string projectId, string title, string status)
+    {
+        var label = status == "ok" ? "success" : status is "cancel" or "killed" ? "stopped" : "failed";
+        ShowToast($"{title}: {label}", status != "ok" && status is not ("cancel" or "killed"));
+        SyncAlerts();
+    }
+
+    internal void ShowToast(string message, bool bad = false)
+    {
+        ToastLabel.Text = message;
+        ToastLabel.SetAppThemeColor(Label.TextColorProperty,
+            Color.FromArgb(bad ? "#D62C3B" : "#151517"),
+            Color.FromArgb(bad ? "#F0525F" : "#EDEDEF"));
+        Toast.IsVisible = true;
+        toastToken?.Cancel();
+        var token = new CancellationTokenSource();
+        toastToken = token;
+        _ = Task.Delay(bad ? 4500 : 2200, token.Token).ContinueWith(task =>
+        {
+            if (!task.IsCanceled)
+                MainThread.BeginInvokeOnMainThread(() =>
+                {
+                    if (toastToken == token)
+                        Toast.IsVisible = false;
+                });
+        }, TaskScheduler.Default);
+    }
+
+    private void RestartHealthTimer()
+    {
+        StopHealthTimer();
+        if (!profile.IsUnlocked)
+            return;
+        var minutes = (int?)profile.ReadProjects()["settings"]?["healthMin"] ?? 5;
+        if (minutes <= 0)
+            return;
+        healthTimer = Dispatcher.CreateTimer();
+        healthTimer.Interval = TimeSpan.FromMinutes(minutes);
+        healthTimer.Tick += async (_, _) => await RunBackgroundHealthChecksAsync();
+        healthTimer.Start();
+    }
+
+    private void StopHealthTimer()
+    {
+        healthTimer?.Stop();
+        healthTimer = null;
+    }
+
+    private async Task RunBackgroundHealthChecksAsync()
+    {
+        if (healthChecking || !profile.IsUnlocked)
+            return;
+        healthChecking = true;
+        try
+        {
+            foreach (var project in Records(profile.ReadProjects(), "projects").ToArray())
+            {
+                if (!profile.IsUnlocked)
+                    return;
+                var projectId = Field(project, "id");
+                var endpoints = Records(project, "envs")
+                    .Where(item => Field(item, "url").Length > 0 || Field(item, "checkUrl").Length > 0).ToArray();
+                foreach (var endpoint in endpoints)
+                {
+                    if (!profile.IsUnlocked)
+                        return;
+                    try { await CheckWebsite(projectId, endpoint, recordHistory: false); }
+                    catch { }
+                }
+            }
+            if (!profile.IsUnlocked)
+                return;
+            SyncAlerts();
+            if (section == "Project" && projectTab == "status")
+                ShowProjectTab("status");
+        }
+        finally
+        {
+            healthChecking = false;
+        }
+    }
+}

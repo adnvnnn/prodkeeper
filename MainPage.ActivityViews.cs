@@ -52,6 +52,59 @@ public partial class MainPage
         };
         SettingsPanel.Children.Add(Section("Tasks",
             Caption("Warn when too many tasks are in progress across all projects. Blocked tasks do not count."), wip));
+        var notify = new Switch
+        {
+            IsToggled = (bool?)profile.ReadProjects()["settings"]?["notifyOn"] ?? true,
+            HorizontalOptions = LayoutOptions.Start
+        };
+        notify.Toggled += (_, _) =>
+        {
+            if (!profile.IsUnlocked)
+                return;
+            try
+            {
+                var data = profile.ReadProjects();
+                var settings = (JsonObject)(data["settings"] ??= new JsonObject());
+                settings["notifyOn"] = notify.IsToggled;
+                profile.SaveProjects(data);
+                SyncAlerts();
+            }
+            catch (Exception error) { Status.Text = error.Message; }
+        };
+        SettingsPanel.Children.Add(Section("Notifications",
+            Caption("Show a Windows notification when a new critical alert appears, such as a failed deploy, a failed backup or an unhealthy site. The tray icon always shows the current status."),
+            new HorizontalStackLayout
+            {
+                Spacing = 8,
+                Children = { notify, new Label { Text = "Windows notifications for critical alerts", VerticalOptions = LayoutOptions.Center } }
+            }));
+        var healthIntervals = new[] { 0, 1, 5, 15, 60 };
+        var healthCurrent = (int?)profile.ReadProjects()["settings"]?["healthMin"] ?? 5;
+        if (!healthIntervals.Contains(healthCurrent))
+            healthCurrent = 5;
+        var health = new Picker
+        {
+            ItemsSource = new[] { "Off", "Every 1 minute", "Every 5 minutes", "Every 15 minutes", "Every hour" },
+            SelectedIndex = Array.IndexOf(healthIntervals, healthCurrent),
+            HorizontalOptions = LayoutOptions.Start
+        };
+        health.SelectedIndexChanged += (_, _) =>
+        {
+            if (health.SelectedIndex < 0)
+                return;
+            try
+            {
+                var data = profile.ReadProjects();
+                var settings = (JsonObject)(data["settings"] ??= new JsonObject());
+                settings["healthMin"] = healthIntervals[health.SelectedIndex];
+                profile.SaveProjects(data);
+                RestartHealthTimer();
+                SyncAlerts();
+            }
+            catch (Exception error) { Status.Text = error.Message; }
+        };
+        SettingsPanel.Children.Add(Section("Health monitoring",
+            Caption("How often sites are checked automatically. Failed checks appear in Alerts and as Windows notifications."), health));
         SettingsPanel.Children.Add(Section("Encrypted backup",
             Caption("An encrypted backup contains your project data and secrets."),
             Actions(ActionButton("Save backup", () => OnExport(null, EventArgs.Empty), "PrimaryButton"),

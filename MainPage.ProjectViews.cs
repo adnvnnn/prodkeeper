@@ -309,6 +309,8 @@ public partial class MainPage
 
     private void RenderTasks()
     {
+        if (profile.IsUnlocked)
+            SyncAlerts();
         TaskOverview.Children.Clear();
         var data = profile.ReadProjects();
         if (section == "Tasks")

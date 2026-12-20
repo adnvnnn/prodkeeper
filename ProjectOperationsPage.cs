@@ -42,6 +42,8 @@ public sealed class ProjectOperationsPage : WorkspaceView
 
     private static readonly HashSet<string> ToggleFields = ["zip", "versioned", "preTest", "parallel", "noHealth"];
 
+    internal static event Action<string, string, string>? OperationCompleted;
+
     private readonly EncryptedProfile profile;
     private readonly string projectId;
     private readonly Operation[] availableOperations;
@@ -53,6 +55,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
     private readonly Button save = new() { Text = "Save" };
     private readonly Button run = new() { Text = "Run" };
     private readonly Button add = new() { Text = "New configuration" };
+    private readonly Button remove = new() { Text = "Delete configuration", Style = WorkspaceStyle.Get("DangerButton"), IsVisible = false };
     private readonly Button stop = new() { Text = "Cancel", IsEnabled = false };
     private readonly Dictionary<string, View> controls = [];
     private CancellationTokenSource? active;
@@ -72,7 +75,42 @@ public sealed class ProjectOperationsPage : WorkspaceView
         category.ItemsSource = availableOperations.Select(operation => operation.Label).ToArray();
         category.IsVisible = availableOperations.Length > 1;
         category.SelectedIndexChanged += (_, _) => RefreshItems();
-        items.SelectedIndexChanged += (_, _) => RefreshForm();
+        items.SelectedIndexChanged += (_, _) =>
+        {
+            RefreshForm();
+            remove.IsVisible = IsCollection && items.SelectedItem is not null;
+        };
+        remove.Clicked += async (_, _) =>
+        {
+            if (items.SelectedItem is not Choice choice)
+                return;
+            if (!await Host.DisplayAlertAsync("Delete configuration", $"Delete \"{choice.Name}\"? The history is kept.", "Delete", "Cancel"))
+                return;
+            try
+            {
+                var data = profile.ReadProjects();
+                var project = Project(data);
+                var collection = project[Current.Group] as JsonArray;
+                var target = collection?.OfType<JsonObject>().FirstOrDefault(item => ProjectOperations.Text(item, "id") == choice.Id);
+                if (target is null)
+                    return;
+                collection!.Remove(target);
+                foreach (var deploy in (project["deploys"] as JsonArray ?? []).OfType<JsonObject>())
+                {
+                    if (ProjectOperations.Text(deploy, "backupId") == choice.Id)
+                        deploy["backupId"] = "";
+                    if (ProjectOperations.Text(deploy, "dbUpdateId") == choice.Id)
+                        deploy["dbUpdateId"] = "";
+                    if (ProjectOperations.Text(deploy, "publishId") == choice.Id)
+                        deploy["publishId"] = "";
+                }
+                profile.SaveProjects(data);
+                RefreshItems();
+                output.Text = "Configuration deleted.";
+                (Host as MainPage)?.SyncAlerts();
+            }
+            catch (Exception error) { output.Text = error.Message; }
+        };
         add.Clicked += (_, _) =>
         {
             items.SelectedIndex = -1;
@@ -99,7 +137,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         else
         {
             Content = WorkspaceStyle.Stack(
-                WorkspaceStyle.Section(heading, category, WorkspaceStyle.Actions(items, add), form,
+                WorkspaceStyle.Section(heading, category, WorkspaceStyle.Actions(items, add, remove), form,
                     WorkspaceStyle.Actions(run, save, stop)),
                 WorkspaceStyle.Output(output),
                 WorkspaceStyle.Section("Recent project operations", history));
@@ -139,6 +177,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
             .ToList() : [];
         items.ItemsSource = choices;
         items.SelectedItem = choices.Find(choice => choice.Id == select);
+        remove.IsVisible = IsCollection && items.SelectedItem is not null;
         RefreshForm();
     }
 
@@ -358,6 +397,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
             {
                 try { Record(operation, settings, started, status, artifact, healthResult, output.Text); }
                 catch (Exception error) { output.Text += "\nCould not save history. " + error.Message; }
+                OperationCompleted?.Invoke(projectId, ProjectOperations.Text(settings, "name", operation.Label), status);
             }
         }
     }

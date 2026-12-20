@@ -71,7 +71,7 @@ public partial class MainPage
         }).ToArray());
     }
 
-    private async Task CheckWebsite(string projectId, JsonObject endpoint)
+    private async Task CheckWebsite(string projectId, JsonObject endpoint, bool recordHistory = true)
     {
         var checkId = Field(endpoint, "id");
         var started = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -95,17 +95,22 @@ public partial class MainPage
         });
         while (samples.Count > 120)
             samples.RemoveAt(0);
-        var history = (JsonArray)(data["history"] ??= new JsonArray());
-        history.Insert(0, new JsonObject
+        if (recordHistory)
         {
-            ["id"] = Guid.NewGuid().ToString(), ["projectId"] = projectId, ["kind"] = "health",
-            ["title"] = "Health check · " + Field(endpoint, "name", Field(endpoint, "url")), ["start"] = started, ["end"] = finished,
-            ["status"] = result?.IsHealthy == true ? "ok" : "fail", ["log"] = result?.ToString() ?? errorMessage
-        });
-        while (history.Count > 400)
-            history.RemoveAt(history.Count - 1);
+            var history = (JsonArray)(data["history"] ??= new JsonArray());
+            history.Insert(0, new JsonObject
+            {
+                ["id"] = Guid.NewGuid().ToString(), ["projectId"] = projectId, ["kind"] = "health",
+                ["title"] = "Health check · " + Field(endpoint, "name", Field(endpoint, "url")), ["start"] = started, ["end"] = finished,
+                ["status"] = result?.IsHealthy == true ? "ok" : "fail", ["log"] = result?.ToString() ?? errorMessage
+            });
+            while (history.Count > 400)
+                history.RemoveAt(history.Count - 1);
+        }
         profile.SaveProjects(data);
         if (section == "Project" && projectTab == "status" && (Projects.SelectedItem as Choice)?.Id == projectId)
             ShowProjectTab("status");
+        if (recordHistory)
+            SyncAlerts();
     }
 }

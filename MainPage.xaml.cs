@@ -19,6 +19,8 @@ public partial class MainPage : ContentPage
         VaultKind.ItemsSource = new[] { "Server / SSH", "Database", "API key / token", "Environment variable", "Panel / website", "Other" };
         VaultKind.SelectedIndex = VaultKinds.Length - 1;
         ProjectPriorityInput.ItemsSource = new[] { "Low", "Normal", "High" };
+        InitializeNotifications();
+        ProjectOperationsPage.OperationCompleted += OnOperationCompleted;
         Refresh();
     }
 
@@ -51,6 +53,18 @@ public partial class MainPage : ContentPage
         RefreshProjectCards();
         if (unlocked)
             ShowSection("Projects");
+        if (unlocked)
+        {
+            RestartHealthTimer();
+            SyncAlerts(first: !alertsInitialized);
+        }
+        else
+        {
+            StopHealthTimer();
+            currentAlerts = [];
+            dismissedAlerts = [];
+            UpdateAlertsButton();
+        }
     }
 
     private void OnSection(object? sender, EventArgs e)
@@ -109,6 +123,8 @@ public partial class MainPage : ContentPage
             RenderHistory();
         if (SettingsPanel.IsVisible)
             RenderSettings();
+        if (profile.IsUnlocked)
+            SyncAlerts();
     }
 
     private static void ApplyTheme(string? theme)
@@ -261,6 +277,7 @@ public partial class MainPage : ContentPage
 
     private void OnLock(object? sender, EventArgs e)
     {
+        StopHealthTimer();
         CloseDialog();
         foreach (var command in runningCommands.Values)
             command.Console.Deactivate();
@@ -438,14 +455,70 @@ public partial class MainPage : ContentPage
             var document = profile.ReadVault();
             if (Find(document, "entries", choice) is not { } item)
                 return;
+            var kind = (string?)item["kind"] ?? "";
             document["entries"]!.AsArray().Remove(item);
             profile.SaveVault(document);
             VaultEntries.ItemsSource = Choices(document, "entries", "label");
+            if (profile.IsUnlocked && kind == "db")
+                RemoveDatabaseConfigurations(choice.Id);
             CloseDialog();
             RenderVault();
             Status.Text = "Deleted.";
         }
         catch (Exception error) { VaultEditMessage.Text = error.Message; }
+    }
+
+    private void RemoveDatabaseConfigurations(string databaseId)
+    {
+        try
+        {
+            var data = profile.ReadProjects();
+            var changed = false;
+            foreach (var project in Records(data, "projects"))
+            {
+                var removedBackups = new HashSet<string>();
+                if (project["backups"] is JsonArray backups)
+                {
+                    foreach (var backup in backups.OfType<JsonObject>()
+                        .Where(entry => Field(entry, "type") == "database" && Field(entry, "dbId") == databaseId).ToArray())
+                    {
+                        removedBackups.Add(Field(backup, "id"));
+                        backups.Remove(backup);
+                        changed = true;
+                    }
+                }
+                var removedOps = new HashSet<string>();
+                if (project["ops"] is JsonArray ops)
+                {
+                    foreach (var op in ops.OfType<JsonObject>()
+                        .Where(entry => Field(entry, "type") == "db" && Field(entry, "dbId") == databaseId).ToArray())
+                    {
+                        removedOps.Add(Field(op, "id"));
+                        ops.Remove(op);
+                        changed = true;
+                    }
+                }
+                foreach (var deploy in Records(project, "deploys"))
+                {
+                    if (removedBackups.Contains(Field(deploy, "backupId")))
+                    {
+                        deploy["backupId"] = "";
+                        changed = true;
+                    }
+                    if (removedOps.Contains(Field(deploy, "dbUpdateId")))
+                    {
+                        deploy["dbUpdateId"] = "";
+                        changed = true;
+                    }
+                }
+            }
+            if (changed)
+                profile.SaveProjects(data);
+            if (section == "Project")
+                ShowProjectTab(projectTab);
+            SyncAlerts();
+        }
+        catch (Exception error) { Status.Text = error.Message; }
     }
 
     private async void OnExport(object? sender, EventArgs e)

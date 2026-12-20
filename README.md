@@ -24,7 +24,7 @@ Install Git for repository operations and `sqlcmd` for SQL Server operations. Bu
 - SQL Server connection tests, backups, restores, and updates
 - Per-environment feature flags and encrypted vault storage
 
-Blue-green deployment, automatic rollout and rollback, backup scheduling, the full task board, DORA charts, and tray notifications remain pending.
+Blue-green deployment, automatic rollout and rollback, backup scheduling, the full task board, and DORA charts remain pending.
 
 ## Import existing data
 
