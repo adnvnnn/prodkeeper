@@ -7,7 +7,7 @@ namespace ProdKeeper;
 public sealed class ReportsPage : WorkspaceView
 {
     private readonly EncryptedProfile profile;
-    private readonly Picker project = new() { Title = "Project" };
+    private readonly Picker project = new() { WidthRequest = 180 };
     private readonly DatePicker start = new() { Date = DateTime.Today.AddDays(-29) };
     private readonly DatePicker end = new() { Date = DateTime.Today };
     private readonly VerticalStackLayout results = new() { Spacing = 14 };
@@ -31,7 +31,8 @@ public sealed class ReportsPage : WorkspaceView
         var copy = new Button { Text = "Copy summary" };
         copy.Clicked += async (_, _) => await Clipboard.Default.SetTextAsync(summary);
         Content = WorkspaceStyle.Stack(
-            WorkspaceStyle.Actions(project,
+            WorkspaceStyle.Actions(
+                new HorizontalStackLayout { Spacing = 8, Children = { new Label { Text = "Project", VerticalOptions = LayoutOptions.Center }, project } },
                 new HorizontalStackLayout { Spacing = 8, Children = { new Label { Text = "From", VerticalOptions = LayoutOptions.Center }, start } },
                 new HorizontalStackLayout { Spacing = 8, Children = { new Label { Text = "To", VerticalOptions = LayoutOptions.Center }, end } },
                 refresh, copy),
