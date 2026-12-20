@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -7,11 +8,27 @@ public static class ActivityReport
 {
     public sealed record Metric(string Label, int Current, int Previous, string Detail = "");
 
+    public sealed record Bucket(
+        string Label,
+        string Title,
+        int Created,
+        int Completed,
+        int Open,
+        int Deploys,
+        int Backups,
+        int DatabaseUpdates,
+        int Publishes);
+
+    public sealed record Report(
+        string Summary,
+        IReadOnlyList<Metric> Metrics,
+        IReadOnlyList<string> Completed,
+        IReadOnlyList<Bucket> Buckets);
+
     public static string Summarize(JsonObject data, string? projectId, DateTime first, DateTime last) =>
         Build(data, projectId, first, last).Summary;
 
-    public static (string Summary, IReadOnlyList<Metric> Metrics, IReadOnlyList<string> Completed) Build(
-        JsonObject data, string? projectId, DateTime first, DateTime last)
+    public static Report Build(JsonObject data, string? projectId, DateTime first, DateTime last)
     {
         if (last.Date < first.Date)
             throw new ArgumentException("The end date must be on or after the start date.");
@@ -85,7 +102,64 @@ public static class ActivityReport
             .Select(task => ProjectOperations.Text(task, "title")).ToArray();
         foreach (var title in completed)
             text.AppendLine(title);
-        return (text.ToString().TrimEnd(), metrics, completed);
+        var buckets = BuildBuckets(tasks, runs, first.Date, last.Date);
+        return new Report(text.ToString().TrimEnd(), metrics, completed, buckets);
+    }
+
+    private static IReadOnlyList<Bucket> BuildBuckets(JsonObject[] tasks, JsonObject[] runs, DateTime first, DateTime last)
+    {
+        var slices = new List<(long Start, long End, string Label, string Title)>();
+        var days = (last - first).Days + 1;
+        if (days <= 31)
+        {
+            for (var day = first; day <= last; day = day.AddDays(1))
+                slices.Add((LocalMilliseconds(day), LocalMilliseconds(day.AddDays(1)),
+                    day.Day.ToString(CultureInfo.InvariantCulture),
+                    day.ToString("ddd, MMM d, yyyy", CultureInfo.InvariantCulture)));
+        }
+        else if (days <= 140)
+        {
+            var weekStart = first.AddDays(-(((int)first.DayOfWeek + 6) % 7));
+            for (var week = weekStart; week <= last; week = week.AddDays(7))
+            {
+                var from = week < first ? first : week;
+                var to = week.AddDays(6) > last ? last : week.AddDays(6);
+                slices.Add((LocalMilliseconds(from), LocalMilliseconds(to.AddDays(1)),
+                    from.ToString("MMM d", CultureInfo.InvariantCulture),
+                    $"{from.ToString("MMM d", CultureInfo.InvariantCulture)} – {to.ToString("MMM d", CultureInfo.InvariantCulture)}"));
+            }
+        }
+        else
+        {
+            var multiYear = first.Year != last.Year;
+            for (var month = new DateTime(first.Year, first.Month, 1); month <= last; month = month.AddMonths(1))
+            {
+                var from = month < first ? first : month;
+                var monthEnd = new DateTime(month.Year, month.Month, DateTime.DaysInMonth(month.Year, month.Month));
+                var to = monthEnd > last ? last : monthEnd;
+                slices.Add((LocalMilliseconds(from), LocalMilliseconds(to.AddDays(1)),
+                    from.ToString(multiYear ? "MMM yy" : "MMM", CultureInfo.InvariantCulture),
+                    from.ToString("MMMM yyyy", CultureInfo.InvariantCulture)));
+            }
+        }
+
+        var result = new List<Bucket>();
+        foreach (var slice in slices)
+        {
+            var within = (long ts) => ts >= slice.Start && ts < slice.End;
+            int TaskCount(string key) => tasks.Count(task => within(Timestamp(task, key)));
+            int RunCount(string kind) => runs.Count(run => ProjectOperations.Text(run, "k") == kind && within(Timestamp(run, "t")));
+            var open = tasks.Count(task =>
+            {
+                var created = Timestamp(task, "createdAt");
+                var done = Timestamp(task, "doneAt");
+                return created > 0 && created < slice.End && (done == 0 || done >= slice.End);
+            });
+            result.Add(new Bucket(slice.Label, slice.Title,
+                TaskCount("createdAt"), TaskCount("doneAt"), open,
+                RunCount("deploy"), RunCount("backup"), RunCount("dbupdate"), RunCount("publish")));
+        }
+        return result;
     }
 
     private static long LocalMilliseconds(DateTime date) =>

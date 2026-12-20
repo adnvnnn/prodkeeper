@@ -62,6 +62,25 @@ public sealed class ReportsPage : WorkspaceView
                 tiles.Children.Add(tile);
             }
             results.Children.Add(tiles);
+            var labels = report.Buckets.Select(bucket => bucket.Label).ToArray();
+            var tasksChart = new ChartView(labels,
+            [
+                report.Buckets.Select(bucket => bucket.Completed).ToArray(),
+                report.Buckets.Select(bucket => bucket.Created).ToArray()
+            ]);
+            results.Children.Add(WorkspaceStyle.Section("Tasks created and completed",
+                Legend(("Completed", 0), ("Created", 1)), tasksChart));
+            var openChart = new ChartView(labels, [report.Buckets.Select(bucket => bucket.Open).ToArray()], line: true);
+            results.Children.Add(WorkspaceStyle.Section("Open tasks at end of period", openChart));
+            var opsChart = new ChartView(labels,
+            [
+                report.Buckets.Select(bucket => bucket.Deploys).ToArray(),
+                report.Buckets.Select(bucket => bucket.DatabaseUpdates).ToArray(),
+                report.Buckets.Select(bucket => bucket.Backups).ToArray(),
+                report.Buckets.Select(bucket => bucket.Publishes).ToArray()
+            ]);
+            results.Children.Add(WorkspaceStyle.Section("Operations",
+                Legend(("Deploy", 0), ("Database update", 1), ("Backup", 2), ("Publish", 3)), opsChart));
             View[] completed = report.Completed.Count == 0 ? [new Label { Text = "No tasks completed in this period." }]
                 : report.Completed.Select(title => (View)new Label { Text = title }).ToArray();
             results.Children.Add(WorkspaceStyle.Section("Completed tasks", completed));
@@ -71,6 +90,18 @@ public sealed class ReportsPage : WorkspaceView
             summary = "";
             results.Children.Add(new Label { Text = error.Message });
         }
+    }
+
+    private static View Legend(params (string Name, int Slot)[] items)
+    {
+        var row = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, AlignItems = Microsoft.Maui.Layouts.FlexAlignItems.Center };
+        foreach (var (name, slot) in items)
+        {
+            var swatch = new BoxView { WidthRequest = 10, HeightRequest = 10, CornerRadius = 2, VerticalOptions = LayoutOptions.Center, Margin = new Thickness(0, 0, 6, 0) };
+            swatch.SetAppThemeColor(BoxView.ColorProperty, Color.FromArgb(ReportPalette.Series[slot].Light), Color.FromArgb(ReportPalette.Series[slot].Dark));
+            row.Children.Add(new HorizontalStackLayout { Spacing = 0, Margin = new Thickness(0, 0, 14, 4), Children = { swatch, new Label { Text = name, FontSize = 12.5 } } });
+        }
+        return row;
     }
 
     private sealed record Choice(string? Id, string Name)
