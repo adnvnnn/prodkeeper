@@ -11,13 +11,40 @@ public partial class MainPage
         [("open", "Open"), ("backlog", "Backlog"), ("done", "Done"), ("all", "All")];
     private static readonly int[] TaskEstimates = [0, 1, 2, 3, 5, 8, 13];
     private string taskFilter = "open";
-    private Entry? quickAdd;
+
+    private readonly Microsoft.UI.Xaml.Input.PointerEventHandler mouseNavigation;
+
+    private void OnMouseNavigation(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+    {
+        if (!profile.IsUnlocked || DialogOverlay.IsVisible)
+            return;
+        var change = args.GetCurrentPoint(null).Properties.PointerUpdateKind;
+        var direction = change switch
+        {
+            Microsoft.UI.Input.PointerUpdateKind.XButton1Pressed => -1,
+            Microsoft.UI.Input.PointerUpdateKind.XButton2Pressed => 1,
+            _ => 0
+        };
+        if (direction == 0)
+            return;
+        args.Handled = true;
+        NavigateHistory(direction);
+    }
+
+    protected override void OnHandlerChanging(HandlerChangingEventArgs args)
+    {
+        if (args.OldHandler?.PlatformView is Microsoft.UI.Xaml.UIElement root)
+            root.RemoveHandler(Microsoft.UI.Xaml.UIElement.PointerPressedEvent, mouseNavigation);
+        base.OnHandlerChanging(args);
+    }
 
     protected override void OnHandlerChanged()
     {
         base.OnHandlerChanged();
+        SyncNativeTheme();
         if (Handler?.PlatformView is not Microsoft.UI.Xaml.UIElement root)
             return;
+        root.AddHandler(Microsoft.UI.Xaml.UIElement.PointerPressedEvent, mouseNavigation, true);
         root.KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden;
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
         escape.Invoked += (_, args) =>
@@ -31,7 +58,7 @@ public partial class MainPage
     }
 
     private IEnumerable<Button> TaskFilterButtons() => TaskFilters.Select(item =>
-        ActionButton(item.Label, () => { taskFilter = item.Key; RenderTasks(); }, taskFilter == item.Key ? "SelectedTab" : "NavButton"))
+        ActionButton(item.Label, () => { if (taskFilter != item.Key) { taskFilter = item.Key; RenderTasks(); } }, taskFilter == item.Key ? "SelectedTab" : "NavButton"))
         .ToArray();
 
     private IEnumerable<JsonObject> FilterTasks(IEnumerable<JsonObject> tasks) => tasks
@@ -44,17 +71,36 @@ public partial class MainPage
         .OrderBy(task => Field(task, "status") == "done")
         .ThenByDescending(ProjectPriority);
 
-    private void ShowDialog(string title, params View[] controls)
+    private Action? cancelEditor;
+
+    internal void OpenEditor(string title, Action? cancel, params View[] fields)
     {
+        cancelEditor = cancel;
+        ShowDialog(title, fields);
+    }
+
+    internal void FinishEditor()
+    {
+        cancelEditor = null;
+        CloseDialog();
+    }
+
+    private void ShowDialog(string title, params View[] controls) => ShowSizedDialog(title, 660, controls);
+
+    private void ShowSizedDialog(string title, double maxWidth, params View[] controls)
+    {
+        DialogCard.MaximumWidthRequest = maxWidth;
+        PositionDialog(Width, Height);
         var heading = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
         heading.Add(new Label { Text = title, FontSize = 18, FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center });
         var close = ActionButton("×", CloseDialog, "NavButton");
         SemanticProperties.SetDescription(close, "Close dialog");
         heading.Add(close, 1);
         DialogContent.Content = Stack([heading, Divider(), ..controls]);
-        PositionDialog(Width, Height);
-        MainScroll.IsEnabled = TopBar.IsEnabled = false;
+        WorkspaceShell.IsEnabled = TopBar.IsEnabled = false;
         DialogOverlay.IsVisible = true;
+        _ = DialogContent.ScrollToAsync(0, 0, false);
+        Reveal(DialogCard);
     }
 
     private void CloseDialog()
@@ -63,8 +109,11 @@ public partial class MainPage
         var old = DialogContent.Content as Layout;
         DialogContent.Content = null;
         old?.Children.Clear();
+        var cancel = cancelEditor;
+        cancelEditor = null;
+        if (profile.IsUnlocked) cancel?.Invoke();
         VaultSecret.Text = "";
-        MainScroll.IsEnabled = TopBar.IsEnabled = true;
+        WorkspaceShell.IsEnabled = TopBar.IsEnabled = true;
     }
 
     private void OnDialogDismiss(object? sender, TappedEventArgs e)
@@ -75,7 +124,7 @@ public partial class MainPage
 
     private void PositionDialog(double width, double height)
     {
-        DialogCard.WidthRequest = Math.Clamp(width - 40, 0, 660);
+        DialogCard.WidthRequest = Math.Clamp(width - 40, 0, DialogCard.MaximumWidthRequest);
         DialogCard.MaximumHeightRequest = Math.Max(0, height - 40);
     }
 
@@ -284,11 +333,11 @@ public partial class MainPage
                 "Move anyway", "Cancel");
     }
 
-    private Entry QuickAddTask(string projectId)
+    private void QuickAddTask(string projectId)
     {
         var quick = new Entry { Placeholder = "Add to backlog…" };
-        quickAdd = quick;
-        quick.Completed += (_, _) =>
+        var feedback = Caption("");
+        void Add()
         {
             var text = quick.Text?.Trim() ?? "";
             if (text.Length == 0)
@@ -297,10 +346,15 @@ public partial class MainPage
             {
                 SaveTask(projectId, null, projectId, text, "backlog", 1, 0, false, "");
                 RenderTasks();
-                quickAdd?.Focus();
+                quick.Text = "";
+                feedback.Text = "Added to backlog.";
+                quick.Focus();
             }
-            catch (Exception error) { Status.Text = error.Message; }
-        };
-        return quick;
+            catch (Exception error) { feedback.Text = error.Message; }
+        }
+        quick.Completed += (_, _) => Add();
+        ShowDialog("Quick add to backlog", quick, feedback,
+            Actions(ActionButton("Add", Add, "PrimaryButton"), ActionButton("Done", CloseDialog)));
+        quick.Dispatcher.Dispatch(() => quick.Focus());
     }
 }

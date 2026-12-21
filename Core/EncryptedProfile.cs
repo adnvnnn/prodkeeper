@@ -11,6 +11,7 @@ public sealed class EncryptedProfile(string path) : IDisposable
     private JsonObject? bundle;
     private int failures;
     private DateTimeOffset blockedUntil;
+    internal long Revision { get; private set; }
     public bool Exists => File.Exists(path);
     public bool IsUnlocked => key is not null;
 
@@ -184,6 +185,7 @@ public sealed class EncryptedProfile(string path) : IDisposable
             CryptographicOperations.ZeroMemory(key);
         key = null;
         bundle = null;
+        Revision++;
     }
 
     private void SetUnlocked(JsonObject profile, byte[] derived)
@@ -206,6 +208,7 @@ public sealed class EncryptedProfile(string path) : IDisposable
         updated[field] = Seal(currentKey, data);
         Write(updated, replace: true);
         bundle = updated;
+        Revision++;
     }
 
     private void Write(JsonObject profile, bool replace)

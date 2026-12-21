@@ -4,131 +4,117 @@
              x:Class="ProdKeeper.MainPage"
              NavigationPage.HasNavigationBar="False">
     <Grid RowDefinitions="Auto,*">
-        <Grid x:Name="TopBar" ColumnDefinitions="*,Auto" HeightRequest="48" Padding="20,0" IsVisible="False">
-            <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never" VerticalOptions="Fill">
-                <HorizontalStackLayout x:Name="NavigationTabs" Spacing="20" VerticalOptions="Fill">
-                    <Grid>
-                        <Button Text="Projects" CommandParameter="Projects" Style="{StaticResource NavButton}" Clicked="OnSection" />
-                        <BoxView Style="{StaticResource TabIndicator}" IsVisible="False" />
-                    </Grid>
-                    <Grid>
-                        <Button Text="Tasks" CommandParameter="Tasks" Style="{StaticResource NavButton}" Clicked="OnSection" />
-                        <BoxView Style="{StaticResource TabIndicator}" IsVisible="False" />
-                    </Grid>
-                    <Grid>
-                        <Button Text="History" CommandParameter="History" Style="{StaticResource NavButton}" Clicked="OnSection" />
-                        <BoxView Style="{StaticResource TabIndicator}" IsVisible="False" />
-                    </Grid>
-                    <Grid>
-                        <Button Text="Reports" CommandParameter="Reports" Style="{StaticResource NavButton}" Clicked="OnSection" />
-                        <BoxView Style="{StaticResource TabIndicator}" IsVisible="False" />
-                    </Grid>
-                    <Grid>
-                        <Button Text="Vault" CommandParameter="Vault" Style="{StaticResource NavButton}" Clicked="OnSection" />
-                        <BoxView Style="{StaticResource TabIndicator}" IsVisible="False" />
-                    </Grid>
-                    <Grid>
-                        <Button Text="Settings" CommandParameter="Settings" Style="{StaticResource NavButton}" Clicked="OnSection" />
-                        <BoxView Style="{StaticResource TabIndicator}" IsVisible="False" />
-                    </Grid>
-                </HorizontalStackLayout>
-            </ScrollView>
-            <HorizontalStackLayout Grid.Column="1" Spacing="8" Margin="12,0,0,0">
-                <Button x:Name="AlertsButton" Text="Alerts" Style="{StaticResource NavButton}" Clicked="OnAlertsClicked" />
-                <Button x:Name="RunningButton" Text="Running" IsVisible="False"
-                        Style="{StaticResource NavButton}" Clicked="OnOpenRunning" />
-                <Button x:Name="LockButton" Text="Lock" Style="{StaticResource NavButton}" Clicked="OnLock" />
+        <Grid x:Name="TopBar" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="12"
+              Padding="22,5" IsVisible="False">
+            <HorizontalStackLayout Spacing="4">
+                <Button x:Name="PreviousPage" Text="←" FontSize="18" WidthRequest="40" Padding="8,6" IsEnabled="False"
+                        SemanticProperties.Description="Back" ToolTipProperties.Text="Back" Style="{StaticResource NavButton}" Clicked="OnPreviousPage" />
+                <Button x:Name="NextPage" Text="→" FontSize="18" WidthRequest="40" Padding="8,6" IsEnabled="False"
+                        SemanticProperties.Description="Forward" ToolTipProperties.Text="Forward" Style="{StaticResource NavButton}" Clicked="OnNextPage" />
+                <Button Text="Menu" Style="{StaticResource NavButton}" Clicked="OnMenu" />
             </HorizontalStackLayout>
-            <BoxView Grid.ColumnSpan="2" HeightRequest="1" VerticalOptions="End"
-                     Color="{AppThemeBinding Dark=#1E1E22, Light=#E5E5E9}" InputTransparent="True" />
+            <Button x:Name="BackToProjects" Grid.Column="1" HorizontalOptions="Start" Text="← Projects" IsVisible="False" Style="{StaticResource NavButton}" Clicked="OnBackToProjects" />
+            <Button Grid.Column="2" x:Name="RunningButton" Text="Running" IsVisible="False"
+                    Style="{StaticResource NavButton}" Clicked="OnOpenRunning" />
+            <Button Grid.Column="3" x:Name="AlertsButton" Text="Alerts" Style="{StaticResource NavButton}" Clicked="OnAlertsClicked" />
+            <Button Grid.Column="4" x:Name="LockButton" Text="Lock" Style="{StaticResource NavButton}" Clicked="OnLock" />
         </Grid>
+        <BoxView HeightRequest="1" VerticalOptions="End" InputTransparent="True"
+                 IsVisible="{Binding Source={x:Reference TopBar}, Path=IsVisible}"
+                 Color="{AppThemeBinding Dark=#525252, Light=#D0D0D0}" />
         <ScrollView x:Name="LockScreen" Grid.Row="1" Padding="20" SizeChanged="OnLockScreenSizeChanged">
             <Grid x:Name="LockScreenContent">
-                <VerticalStackLayout x:Name="LoginPanel" WidthRequest="380" HorizontalOptions="Center" VerticalOptions="Center" Spacing="14">
-                    <Label x:Name="LoginTitle" Style="{StaticResource PageHeading}" />
-                    <Label x:Name="LoginHint" TextColor="{AppThemeBinding Dark=#8E9099, Light=#62646D}" />
-                    <Entry x:Name="Password" Placeholder="Master password" IsPassword="True" Completed="OnPasswordCompleted" />
-                    <Entry x:Name="ConfirmPassword" Placeholder="Repeat password" IsPassword="True" Completed="OnOpenProfile" />
-                    <Label x:Name="LoginStatus" TextColor="{AppThemeBinding Dark=#F0525F, Light=#D62C3B}" IsVisible="False" />
-                    <Button x:Name="OpenButton" Style="{StaticResource PrimaryButton}" Clicked="OnOpenProfile" />
-                    <FlexLayout Wrap="Wrap" JustifyContent="SpaceBetween">
-                        <Button x:Name="ImportButton" Text="Import encrypted backup" Style="{StaticResource NavButton}" Clicked="OnImport" />
-                        <Button x:Name="BrowsePrevious" Text="Find previous profile" Style="{StaticResource NavButton}" Clicked="OnBrowsePrevious" />
-                    </FlexLayout>
-                </VerticalStackLayout>
+                <Border x:Name="LoginPanel" Style="{StaticResource Surface}" Padding="22" WidthRequest="406" HorizontalOptions="Center" VerticalOptions="Center">
+                    <VerticalStackLayout Spacing="12">
+                        <Label x:Name="LoginTitle" Style="{StaticResource PageHeading}" />
+                        <Label x:Name="LoginHint" TextColor="{AppThemeBinding Dark=#B9B9B9, Light=#595959}" />
+                        <Entry x:Name="Password" Placeholder="Master password" IsPassword="True" Completed="OnPasswordCompleted" />
+                        <Entry x:Name="ConfirmPassword" Placeholder="Repeat password" IsPassword="True" Completed="OnOpenProfile" />
+                        <Label x:Name="LoginStatus" TextColor="{AppThemeBinding Dark=#FAFAFA, Light=#181818}" IsVisible="False" />
+                        <Button x:Name="OpenButton" HeightRequest="46" Style="{StaticResource PrimaryButton}" Clicked="OnOpenProfile" />
+                        <FlexLayout Wrap="Wrap" JustifyContent="SpaceBetween">
+                            <Button x:Name="ImportButton" Text="Import encrypted backup" Style="{StaticResource NavButton}" Clicked="OnImport" />
+                            <Button x:Name="BrowsePrevious" Text="Find previous profile" Style="{StaticResource NavButton}" Clicked="OnBrowsePrevious" />
+                        </FlexLayout>
+                    </VerticalStackLayout>
+                </Border>
             </Grid>
         </ScrollView>
-        <ScrollView x:Name="MainScroll" Grid.Row="1" IsVisible="False">
-            <VerticalStackLayout Padding="28,30,28,48" MaximumWidthRequest="1236">
-                <VerticalStackLayout x:Name="WorkspacePanel" IsVisible="False" Spacing="14">
-                    <Grid x:Name="PageHeader" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10" Margin="0,0,0,8">
-                        <Label x:Name="SectionTitle" Style="{StaticResource PageHeading}" />
-                        <HorizontalStackLayout x:Name="ProjectsActions" Grid.Column="1" Spacing="8">
-                            <Button Text="Refresh" Clicked="OnRefreshProjects" />
-                            <Button Text="+ New project" Style="{StaticResource PrimaryButton}" Clicked="OnNewProject" />
-                        </HorizontalStackLayout>
-                        <ContentView x:Name="ProjectActions" Grid.Column="1" IsVisible="False" />
-                    </Grid>
-                    <VerticalStackLayout x:Name="ProjectDetails" IsVisible="False" Spacing="12" />
-                    <VerticalStackLayout x:Name="SettingsPanel" Spacing="14" IsVisible="False" />
-                    <VerticalStackLayout x:Name="HistoryPanel" Spacing="12" IsVisible="False" />
-                    <Border x:Name="ProjectEditor" IsVisible="False" Style="{StaticResource Surface}" Padding="18,16">
-                        <VerticalStackLayout Spacing="10">
-                            <Entry x:Name="ProjectName" Placeholder="Project name" />
-                            <Picker x:Name="ProjectPriorityInput" Title="Project priority" />
-                            <Entry x:Name="Repository" Placeholder="Local repository path" />
-                            <Label x:Name="ProjectEditMessage" />
-                            <HorizontalStackLayout Spacing="8">
-                                <Button Text="Browse…" Clicked="OnBrowseRepository" />
-                                <Button Text="Cancel" Clicked="OnCancelDialog" />
-                                <Button Text="Save" Style="{StaticResource PrimaryButton}" Clicked="OnSaveProject" />
-                            </HorizontalStackLayout>
-                        </VerticalStackLayout>
-                    </Border>
-                    <ContentView x:Name="SectionContent" IsVisible="False" />
-                    <VerticalStackLayout x:Name="ProjectSelector" Spacing="12">
-                        <VerticalStackLayout x:Name="ProjectCards" Spacing="8" />
-                        <Picker x:Name="Projects" Title="Select a project" SelectedIndexChanged="OnProjectSelected" />
-                    </VerticalStackLayout>
-                    <VerticalStackLayout x:Name="TaskPanel" IsVisible="False" Spacing="12">
-                        <VerticalStackLayout x:Name="TaskOverview" Spacing="12" />
-                    </VerticalStackLayout>
-                    <VerticalStackLayout x:Name="VaultPanel" Spacing="12" IsVisible="False">
-                        <VerticalStackLayout x:Name="VaultRows" Spacing="12" />
-                        <Border x:Name="VaultEditor" IsVisible="False" Style="{StaticResource Surface}" Padding="18,16">
-                            <VerticalStackLayout Spacing="10">
-                                <Picker x:Name="VaultEntries" IsVisible="False" SelectedIndexChanged="OnVaultSelected" />
-                                <Entry x:Name="VaultLabel" Placeholder="Label" />
-                                <Picker x:Name="VaultKind" Title="Entry type" />
-                                <Picker x:Name="VaultOwner" Title="Belongs to" />
-                                <Entry x:Name="VaultUser" Placeholder="Username" />
-                                <Entry x:Name="VaultUrl" Placeholder="URL / host" />
-                                <Entry x:Name="VaultSecret" Placeholder="Secret" IsPassword="True" />
-                                <Entry x:Name="VaultVariable" Placeholder="Variable name in commands" />
-                                <Label x:Name="VaultEditMessage" />
-                                <FlexLayout Wrap="Wrap">
-                                    <Button x:Name="VaultDeleteButton" Text="Delete" Margin="0,0,8,4" Style="{StaticResource DangerButton}" Clicked="OnDeleteVault" />
-                                    <Button Text="Show / hide" Margin="0,0,8,4" Clicked="OnToggleVaultSecret" />
-                                    <Button Text="Cancel" Margin="0,0,8,4" Clicked="OnCancelDialog" />
-                                    <Button Text="Save" Margin="0,0,8,4" Style="{StaticResource PrimaryButton}" Clicked="OnSaveVault" />
-                                </FlexLayout>
+        <Grid x:Name="WorkspaceShell" Grid.Row="1" RowDefinitions="Auto,*" IsVisible="False">
+            <Grid x:Name="PageHeader" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12" Padding="22,14,22,14">
+                <Label x:Name="SectionTitle" Style="{StaticResource PageHeading}" LineBreakMode="TailTruncation" />
+                <HorizontalStackLayout x:Name="ProjectsActions" Grid.Column="1" Spacing="8">
+                    <Button Text="Refresh" Style="{StaticResource NavButton}" Clicked="OnRefreshProjects" />
+                    <Button Text="+ New" Style="{StaticResource PrimaryButton}" Clicked="OnNewProject" />
+                </HorizontalStackLayout>
+                <ContentView x:Name="ProjectActions" Grid.Column="1" IsVisible="False" />
+            </Grid>
+            <ScrollView x:Name="MainScroll" Grid.Row="1" IsVisible="False">
+                <VerticalStackLayout Padding="22,0,22,24">
+                    <VerticalStackLayout x:Name="WorkspacePanel" IsVisible="False" Spacing="14">
+                        <VerticalStackLayout x:Name="SettingsPanel" Spacing="12" IsVisible="False" />
+                        <VerticalStackLayout x:Name="HistoryPanel" Spacing="12" IsVisible="False" />
+                        <Border x:Name="ProjectEditor" IsVisible="False" Style="{StaticResource Surface}" Padding="18,16">
+                            <VerticalStackLayout Spacing="12">
+                                <Entry x:Name="ProjectName" Placeholder="Project name" />
+                                <Label Text="Parent project" FontSize="13" />
+                                <Picker x:Name="ParentProject" Title="Parent project" />
+                                <Picker x:Name="ProjectPriorityInput" Title="Project priority" />
+                                <Entry x:Name="Repository" Placeholder="Local repository path" />
+                                <Label x:Name="ProjectEditMessage" />
+                                <HorizontalStackLayout Spacing="8">
+                                    <Button Text="Browse…" Clicked="OnBrowseRepository" />
+                                    <Button Text="Cancel" Clicked="OnCancelDialog" />
+                                    <Button Text="Save" Style="{StaticResource PrimaryButton}" Clicked="OnSaveProject" />
+                                </HorizontalStackLayout>
                             </VerticalStackLayout>
                         </Border>
+                        <ContentView x:Name="SectionContent" IsVisible="False" />
+                        <VerticalStackLayout x:Name="ProjectSelector" Spacing="12">
+                            <VerticalStackLayout x:Name="ProjectCards" Spacing="12" />
+                            <Picker x:Name="Projects" Title="Select a project" SelectedIndexChanged="OnProjectSelected" />
+                        </VerticalStackLayout>
+                        <VerticalStackLayout x:Name="TaskPanel" IsVisible="False" Spacing="12">
+                            <VerticalStackLayout x:Name="TaskOverview" Spacing="12" />
+                        </VerticalStackLayout>
+                        <VerticalStackLayout x:Name="VaultPanel" Spacing="12" IsVisible="False">
+                            <VerticalStackLayout x:Name="VaultRows" Spacing="12" />
+                            <Border x:Name="VaultEditor" IsVisible="False" Style="{StaticResource Surface}" Padding="18,16">
+                                <VerticalStackLayout Spacing="12">
+                                    <Picker x:Name="VaultEntries" IsVisible="False" SelectedIndexChanged="OnVaultSelected" />
+                                    <Entry x:Name="VaultLabel" Placeholder="Label" />
+                                    <Picker x:Name="VaultKind" Title="Entry type" />
+                                    <Picker x:Name="VaultOwner" Title="Belongs to" />
+                                    <Entry x:Name="VaultUser" Placeholder="Username" />
+                                    <Entry x:Name="VaultUrl" Placeholder="URL / host" />
+                                    <Entry x:Name="VaultSecret" Placeholder="Secret" IsPassword="True" />
+                                    <Entry x:Name="VaultVariable" Placeholder="Variable name in commands" />
+                                    <Label x:Name="VaultEditMessage" />
+                                    <FlexLayout Wrap="Wrap">
+                                        <Button x:Name="VaultDeleteButton" Text="Delete" Margin="0,0,8,4" Style="{StaticResource DangerButton}" Clicked="OnDeleteVault" />
+                                        <Button Text="Show / hide" Margin="0,0,8,4" Clicked="OnToggleVaultSecret" />
+                                        <Button Text="Cancel" Margin="0,0,8,4" Clicked="OnCancelDialog" />
+                                        <Button Text="Save" Margin="0,0,8,4" Style="{StaticResource PrimaryButton}" Clicked="OnSaveVault" />
+                                    </FlexLayout>
+                                </VerticalStackLayout>
+                            </Border>
+                        </VerticalStackLayout>
                     </VerticalStackLayout>
-                </VerticalStackLayout>
 
-                <Label x:Name="Status" />
-            </VerticalStackLayout>
-        </ScrollView>
-        <Grid x:Name="DialogOverlay" Grid.RowSpan="2" IsVisible="False">
-            <BoxView Color="{AppThemeBinding Dark=#A8000000, Light=#6614141A}">
+                    <Label x:Name="Status" />
+                </VerticalStackLayout>
+            </ScrollView>
+        </Grid>
+        <Grid x:Name="DialogOverlay" Grid.RowSpan="2" IsVisible="False"
+              BackgroundColor="{AppThemeBinding Dark=#CC000000, Light=#99000000}">
+            <BoxView Color="Transparent">
                 <BoxView.GestureRecognizers>
                     <TapGestureRecognizer Tapped="OnDialogDismiss" />
                 </BoxView.GestureRecognizers>
             </BoxView>
-            <Border x:Name="DialogCard" Style="{StaticResource Surface}" StrokeShape="RoundRectangle 10"
+            <Border x:Name="DialogCard" Style="{StaticResource Surface}"
                     HorizontalOptions="Center" VerticalOptions="Center" Padding="20,16">
-                <ScrollView x:Name="DialogContent" />
+                <ScrollView x:Name="DialogContent" Orientation="Vertical" HorizontalScrollBarVisibility="Never" />
             </Border>
         </Grid>
         <Border x:Name="Toast" Grid.RowSpan="2" IsVisible="False" Style="{StaticResource Surface}"

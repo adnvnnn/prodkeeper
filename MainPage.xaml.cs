@@ -13,7 +13,10 @@ public partial class MainPage : ContentPage
 
     public MainPage(EncryptedProfile profile, string? previousProfile)
     {
+        mouseNavigation = OnMouseNavigation;
         InitializeComponent();
+        HidePlaceholderOnFocus(Password);
+        HidePlaceholderOnFocus(ConfirmPassword);
         this.profile = profile;
         this.previousProfile = previousProfile;
         VaultKind.ItemsSource = new[] { "Server / SSH", "Database", "API key / token", "Environment variable", "Panel / website", "Other" };
@@ -36,14 +39,22 @@ public partial class MainPage : ContentPage
         var unlocked = profile.IsUnlocked;
         LockScreen.IsVisible = !unlocked;
         MainScroll.IsVisible = unlocked;
-        WorkspacePanel.IsVisible = unlocked;
+        WorkspaceShell.IsVisible = WorkspacePanel.IsVisible = unlocked;
         TopBar.IsVisible = unlocked;
-        ApplyTheme(unlocked ? (string?)profile.ReadProjects()["settings"]?["theme"] : "dark");
+        if (!unlocked)
+        {
+            visits.Clear();
+            visitIndex = -1;
+            UpdateNavigation();
+        }
+        if (unlocked)
+            ApplyTheme((string?)profile.ReadProjects()["settings"]?["theme"]);
         var previousFound = previousProfile is not null && !profile.Exists;
         var setup = !profile.Exists && !previousFound;
-        LoginTitle.Text = setup ? "Create master password" : "Unlock";
-        LoginHint.Text = setup ? "Your master password encrypts all your data. Use at least 8 characters and keep the password somewhere safe."
-            : "Your data is encrypted. Enter the master password to continue.";
+        LoginTitle.Text = setup ? "Create master password" : "ProdKeeper";
+        LoginHint.IsVisible = setup || previousFound;
+        LoginHint.Text = setup ? "Use at least 8 characters. Keep this password safe."
+            : "Enter your previous master password to import your profile.";
         OpenButton.Text = previousFound ? "Unlock and import" : setup ? "Create password and sign in" : "Unlock";
         ConfirmPassword.IsVisible = !profile.Exists && !previousFound;
         ImportButton.IsVisible = BrowsePrevious.IsVisible = !profile.Exists;
@@ -51,6 +62,8 @@ public partial class MainPage : ContentPage
         Projects.ItemsSource = unlocked ? Choices(profile.ReadProjects(), "projects", "name") : null;
         VaultEntries.ItemsSource = unlocked ? Choices(profile.ReadVault(), "entries", "label") : null;
         RefreshProjectCards();
+        if (unlocked)
+            CleanupOrphanDatabaseConfigs();
         if (unlocked)
             ShowSection("Projects");
         if (unlocked)
@@ -67,16 +80,88 @@ public partial class MainPage : ContentPage
         }
     }
 
-    private void OnSection(object? sender, EventArgs e)
+    private void OnBackToProjects(object? sender, EventArgs e) => ShowSection("Projects");
+
+    private void OnMenu(object? sender, EventArgs e)
     {
-        if (sender is Button { CommandParameter: string destination })
-            ShowSection(destination);
+        if (!profile.IsUnlocked || DialogOverlay.IsVisible)
+            return;
+        ShowNavigationMenu();
     }
 
-    private void ShowSection(string destination)
+    private void ShowNavigationMenu()
+    {
+        var active = section == "Project" ? "Projects" : section;
+        var options = new VerticalStackLayout { Spacing = 4 };
+        foreach (var destination in new[] { "Projects", "Tasks", "History", "Reports", "Vault", "Settings" })
+        {
+            var selected = destination == active;
+            var option = ActionButton(selected ? $"✓  {destination}" : destination, () =>
+            {
+                CloseDialog();
+                if (profile.IsUnlocked && destination != section)
+                    ShowSection(destination);
+            }, selected ? "SelectedTab" : "NavButton");
+            if (selected)
+                SemanticProperties.SetDescription(option, $"{destination}, current section");
+            options.Children.Add(option);
+        }
+        ShowSizedDialog("Menu", 340, options);
+    }
+
+    private sealed record Visit(string Section, string? ProjectId = null, string Tab = "tasks",
+        string? Operation = null, string? Config = null, int Category = 0, bool ListMode = false);
+
+    private readonly List<Visit> visits = [];
+    private int visitIndex = -1;
+
+    private void UpdateNavigation()
+    {
+        PreviousPage.IsEnabled = visitIndex > 0;
+        NextPage.IsEnabled = visitIndex + 1 < visits.Count;
+    }
+
+    private void Remember(Visit visit)
+    {
+        if (visitIndex >= 0 && visits[visitIndex] == visit)
+            return;
+        visits.RemoveRange(visitIndex + 1, visits.Count - visitIndex - 1);
+        visits.Add(visit);
+        if (visits.Count > 100)
+            visits.RemoveAt(0);
+        visitIndex = visits.Count - 1;
+        UpdateNavigation();
+    }
+
+    private void OnPreviousPage(object? sender, EventArgs e) => NavigateHistory(-1);
+    private void OnNextPage(object? sender, EventArgs e) => NavigateHistory(1);
+
+    private void NavigateHistory(int direction)
+    {
+        if (!profile.IsUnlocked || DialogOverlay.IsVisible)
+            return;
+        var index = visitIndex + direction;
+        if (index < 0 || index >= visits.Count)
+            return;
+        var visit = visits[index];
+        if (visit.ProjectId is not null)
+        {
+            if (Projects.ItemsSource is not List<Choice> choices ||
+                choices.Find(item => item.Id == visit.ProjectId) is not { } choice)
+                return;
+            Projects.SelectedItem = choice;
+            taskList = visit.ListMode;
+        }
+        visitIndex = index;
+        ShowSection(visit.Section, visit);
+        UpdateNavigation();
+    }
+
+    private void ShowSection(string destination, Visit? target = null)
     {
         SetSectionContent(null);
         projectTab = "tasks";
+        var changed = section != destination;
         section = destination;
         Status.Text = "";
         _ = MainScroll.ScrollToAsync(0, 0, false);
@@ -87,25 +172,22 @@ public partial class MainPage : ContentPage
             "Vault" => "Password vault",
             _ => section
         };
-        foreach (var tab in NavigationTabs.Children.OfType<Grid>())
-        {
-            var button = tab.Children.OfType<Button>().Single();
-            var selected = Equals(button.CommandParameter, section == "Project" ? "Projects" : section);
-            button.Style = WorkspaceStyle.Get(selected ? "SelectedTab" : "NavButton");
-            tab.Children.OfType<BoxView>().Single().IsVisible = selected;
-        }
+        BackToProjects.IsVisible = section == "Project";
         ProjectSelector.IsVisible = section == "Projects";
         ProjectCards.IsVisible = section == "Projects";
         Projects.IsVisible = false;
         ProjectsActions.IsVisible = section == "Projects";
         ProjectEditor.IsVisible = false;
-        ProjectDetails.IsVisible = section == "Project";
         ProjectActions.IsVisible = section == "Project";
         TaskPanel.IsVisible = section is "Project" or "Tasks";
+        if (!TaskPanel.IsVisible) TaskOverview.Children.Clear();
+        if (section != "History") HistoryPanel.Children.Clear();
+        if (section != "Settings") SettingsPanel.Children.Clear();
+        if (section != "Vault") VaultRows.Children.Clear();
         if (section == "Project")
         {
             RenderProjectDetails();
-            ShowProjectTab("tasks");
+            ShowProjectTab(target?.Tab ?? "tasks", target?.Operation, target?.Config);
         }
         if (section == "Reports")
             SetSectionContent(new ReportsPage(this, profile));
@@ -114,23 +196,39 @@ public partial class MainPage : ContentPage
         if (section == "Tasks")
             RenderTasks();
         HistoryPanel.IsVisible = section == "History";
-        VaultPanel.IsVisible = section == "Vault";
+        VaultPanel.IsVisible = section == "Vault" || section == "Project" && projectTab == "vault";
         SettingsPanel.IsVisible = section == "Settings";
         VaultEditor.IsVisible = false;
-        if (VaultPanel.IsVisible)
+        if (section == "Vault")
             RenderVault();
         if (HistoryPanel.IsVisible)
             RenderHistory();
         if (SettingsPanel.IsVisible)
-            RenderSettings();
+            RenderSettings(target?.Category ?? 0);
+        if (section != "Project")
+            Remember(target ?? new Visit(section));
+        if (changed)
+            WorkspaceStyle.Reveal(WorkspacePanel);
         if (profile.IsUnlocked)
             SyncAlerts();
     }
 
-    private static void ApplyTheme(string? theme)
+    private void ApplyTheme(string? theme)
     {
-        if (Application.Current is { } app)
-            app.UserAppTheme = theme switch { "light" => AppTheme.Light, "system" => AppTheme.Unspecified, _ => AppTheme.Dark };
+        if (Application.Current is App app)
+            app.ApplyProfileTheme(theme);
+        SyncNativeTheme();
+    }
+
+    private void SyncNativeTheme()
+    {
+        if (Handler?.PlatformView is Microsoft.UI.Xaml.FrameworkElement root)
+            root.RequestedTheme = Application.Current?.UserAppTheme switch
+            {
+                AppTheme.Dark => Microsoft.UI.Xaml.ElementTheme.Dark,
+                AppTheme.Light => Microsoft.UI.Xaml.ElementTheme.Light,
+                _ => Microsoft.UI.Xaml.ElementTheme.Default
+            };
     }
 
     private static List<Choice> Choices(JsonObject document, string collection, string label) =>
@@ -147,7 +245,14 @@ public partial class MainPage : ContentPage
     private void OnLockScreenSizeChanged(object? sender, EventArgs e)
     {
         LockScreenContent.MinimumHeightRequest = Math.Max(0, LockScreen.Height - 40);
-        LoginPanel.WidthRequest = Math.Clamp(LockScreen.Width - 40, 0, 380);
+        LoginPanel.WidthRequest = Math.Clamp(LockScreen.Width - 40, 0, 406);
+    }
+
+    private static void HidePlaceholderOnFocus(Entry entry)
+    {
+        var placeholder = entry.Placeholder;
+        entry.Focused += (_, _) => entry.Placeholder = string.Empty;
+        entry.Unfocused += (_, _) => entry.Placeholder = placeholder;
     }
 
     private void OnPasswordCompleted(object? sender, EventArgs e)
@@ -284,8 +389,12 @@ public partial class MainPage : ContentPage
         SetSectionContent(null);
         repositorySummary.Clear();
         TaskOverview.Children.Clear();
-        ProjectDetails.Children.Clear();
+        editingProject = null;
+        ParentProject.ItemsSource = null;
+        projectNavigation = null;
+        ProjectActions.Content = null;
         HistoryPanel.Children.Clear();
+        SettingsPanel.Children.Clear();
         VaultRows.Children.Clear();
         profile.Dispose();
         Refresh();
@@ -301,7 +410,11 @@ public partial class MainPage : ContentPage
     {
         if (!profile.IsUnlocked)
             return;
-        var item = Find(profile.ReadProjects(), "projects", Projects.SelectedItem);
+        FillProjectFields(Find(profile.ReadProjects(), "projects", Projects.SelectedItem));
+    }
+
+    private void FillProjectFields(JsonObject? item)
+    {
         ProjectName.Text = (string?)item?["name"] ?? "";
         ProjectPriorityInput.SelectedIndex = item is null ? 1 : ProjectPriority(item);
         Repository.Text = (string?)item?["repoPath"] ?? "";
@@ -321,11 +434,9 @@ public partial class MainPage : ContentPage
         VaultVariable.Text = (string?)selected?["envName"] ?? "";
     }
 
-    private void OnNewProject(object? sender, EventArgs e)
-    {
-        Projects.SelectedIndex = -1;
-        ShowProjectEditor();
-    }
+    private Choice? editingProject;
+
+    private void OnNewProject(object? sender, EventArgs e) => OpenProjectEditor(null, "");
     private void OnNewVault(object? sender, EventArgs e)
     {
         VaultEntries.SelectedIndex = -1;
@@ -334,13 +445,27 @@ public partial class MainPage : ContentPage
         ShowVaultEditor("New vault item");
     }
 
-    private void ShowProjectEditor()
+    private void ShowProjectEditor() => OpenProjectEditor(Projects.SelectedItem as Choice, "");
+
+    private void OpenProjectEditor(Choice? target, string defaultParent)
     {
-        OnProjectSelected(null, EventArgs.Empty);
+        editingProject = target;
+        var data = profile.ReadProjects();
+        var item = Find(data, "projects", target);
+        var tree = new ProjectHierarchy(Records(data, "projects"));
+        var parents = Choices(data, "projects", "name")
+            .Where(p => tree.CanParent(target?.Id ?? "", p.Id))
+            .Select(p => new Choice(p.Id, tree.Path(p.Id)))
+            .OrderBy(p => p.Label, StringComparer.CurrentCultureIgnoreCase).ToList();
+        parents.Insert(0, new Choice("", "No parent (top level)"));
+        var parent = item is null ? defaultParent : ProjectHierarchy.Parent(item);
+        ParentProject.ItemsSource = parents;
+        ParentProject.SelectedItem = parents.Find(p => p.Id == parent) ?? parents[0];
+        FillProjectFields(item);
         WorkspacePanel.Children.Remove(ProjectEditor);
         ProjectEditor.IsVisible = true;
         ProjectEditMessage.Text = "";
-        ShowDialog(Projects.SelectedItem is Choice ? "Edit project" : "New project", ProjectEditor);
+        ShowDialog(target is not null ? "Edit project" : defaultParent.Length > 0 ? "New subproject" : "New project", ProjectEditor);
         ProjectName.Focus();
     }
 
@@ -414,7 +539,7 @@ public partial class MainPage : ContentPage
                 throw new ArgumentException("Enter a name.");
             var document = read();
             var items = (JsonArray)(document[field] ??= new JsonArray());
-            var item = Find(document, field, picker.SelectedItem);
+            var item = Find(document, field, picker == Projects ? editingProject : picker.SelectedItem);
             if (item is null)
             {
                 item = new JsonObject { ["id"] = Guid.NewGuid().ToString() };
@@ -423,6 +548,12 @@ public partial class MainPage : ContentPage
 
             item[label] = title.Trim();
             update(item);
+            if (picker == Projects)
+            {
+                if (ParentProject.SelectedItem is not Choice parent)
+                    throw new InvalidOperationException("Select a parent or choose top level.");
+                new ProjectHierarchy(Records(document, "projects")).SetParent(item, parent.Id);
+            }
             save(document);
             var choices = Choices(document, field, label);
             picker.ItemsSource = choices;
@@ -466,6 +597,59 @@ public partial class MainPage : ContentPage
             Status.Text = "Deleted.";
         }
         catch (Exception error) { VaultEditMessage.Text = error.Message; }
+    }
+
+    private void CleanupOrphanDatabaseConfigs()
+    {
+        try
+        {
+            var valid = (profile.ReadVault()["entries"] as JsonArray ?? []).OfType<JsonObject>()
+                .Where(entry => Field(entry, "kind") == "db" && Field(entry, "secret").Length > 0)
+                .Select(entry => Field(entry, "id")).ToHashSet();
+            var data = profile.ReadProjects();
+            var changed = false;
+            foreach (var project in Records(data, "projects"))
+            {
+                var removedBackups = new HashSet<string>();
+                if (project["backups"] is JsonArray backups)
+                {
+                    foreach (var backup in backups.OfType<JsonObject>()
+                        .Where(entry => Field(entry, "type") == "database" && !valid.Contains(Field(entry, "dbId"))).ToArray())
+                    {
+                        removedBackups.Add(Field(backup, "id"));
+                        backups.Remove(backup);
+                        changed = true;
+                    }
+                }
+                var removedOps = new HashSet<string>();
+                if (project["ops"] is JsonArray ops)
+                {
+                    foreach (var op in ops.OfType<JsonObject>()
+                        .Where(entry => Field(entry, "type") == "db" && Field(entry, "dbId").Length > 0 && !valid.Contains(Field(entry, "dbId"))).ToArray())
+                    {
+                        removedOps.Add(Field(op, "id"));
+                        ops.Remove(op);
+                        changed = true;
+                    }
+                }
+                foreach (var deploy in Records(project, "deploys"))
+                {
+                    if (removedBackups.Contains(Field(deploy, "backupId")))
+                    {
+                        deploy["backupId"] = "";
+                        changed = true;
+                    }
+                    if (removedOps.Contains(Field(deploy, "dbUpdateId")))
+                    {
+                        deploy["dbUpdateId"] = "";
+                        changed = true;
+                    }
+                }
+            }
+            if (changed)
+                profile.SaveProjects(data);
+        }
+        catch { }
     }
 
     private void RemoveDatabaseConfigurations(string databaseId)

@@ -60,10 +60,38 @@ public sealed class GitHubPage : WorkspaceView
         run.Clicked += OnRun;
 
         run.Style = WorkspaceStyle.Get("PrimaryButton");
+        var settings = WorkspaceStyle.Stack(repository, token, WorkspaceStyle.Actions(save));
+        var inputs = WorkspaceStyle.Stack(number, head, detail, title, body,
+            WorkspaceStyle.Actions(option, optionText), WorkspaceStyle.Actions(run));
+        var configure = CommandButton("Repository settings", () =>
+        {
+            var previousName = repository.Text;
+            var previousToken = token.SelectedIndex;
+            Edit("Repository settings", settings, () =>
+            {
+                repository.Text = previousName;
+                token.SelectedIndex = previousToken;
+            });
+        });
+        var proceed = CommandButton(releases ? "Prepare release" : "Continue", () =>
+        {
+            if (active is not null || action.SelectedItem is not string command)
+                return;
+            if (number.IsVisible || head.IsVisible || detail.IsVisible || title.IsVisible || body.IsVisible)
+            {
+                var original = (number.Text, head.Text, detail.Text, title.Text, body.Text, option.IsChecked);
+                Edit(command, inputs, () =>
+                    (number.Text, head.Text, detail.Text, title.Text, body.Text, option.IsChecked) = original);
+            }
+            else
+                OnRun(null, EventArgs.Empty);
+        });
+        proceed.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: run));
+        configure.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: save));
+        proceed.Style = WorkspaceStyle.Get("PrimaryButton");
         Content = WorkspaceStyle.Stack(
-            WorkspaceStyle.Section("Repository", repository, token, WorkspaceStyle.Actions(save)),
-            WorkspaceStyle.Section(releases ? "Publish GitHub release" : "GitHub Actions and pull requests", action, number, head, detail, title, body,
-                WorkspaceStyle.Actions(option, optionText), WorkspaceStyle.Actions(run)),
+            WorkspaceStyle.Section(releases ? "Publish GitHub release" : "GitHub Actions and pull requests",
+                action, WorkspaceStyle.Actions(proceed, configure)),
             WorkspaceStyle.Output(output));
     }
 
@@ -83,9 +111,10 @@ public sealed class GitHubPage : WorkspaceView
             settings["repo"] = repo;
             settings["tokenId"] = (token.SelectedItem as TokenChoice)?.Id ?? "";
             profile.SaveProjects(data);
+            FinishEdit();
             output.Text = "Repository settings saved.";
         }
-        catch (Exception error) { output.Text = error.Message; }
+        catch (Exception error) { ShowError(error); }
     }
 
     private void UpdateFields()
@@ -112,6 +141,7 @@ public sealed class GitHubPage : WorkspaceView
     {
         if (active is not null || action.SelectedItem is not string command)
             return;
+        if (sender == run) FinishEdit();
         using var request = new CancellationTokenSource();
         active = request;
         run.IsEnabled = action.IsEnabled = save.IsEnabled = false;

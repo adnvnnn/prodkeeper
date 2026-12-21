@@ -4,16 +4,16 @@ internal static class ReportPalette
 {
     internal static readonly (string Dark, string Light)[] Series =
     [
-        ("#EDEDEF", "#151517"),
-        ("#8E9099", "#62646D"),
-        ("#5C5E67", "#92949D"),
-        ("#3A3A40", "#C4C5CC")
+        ("#EAEAEA", "#262626"),
+        ("#B9B9B9", "#595959"),
+        ("#5F5F5F", "#969696"),
+        ("#777777", "#C5C5C5")
     ];
 
     internal static bool IsDark => (Application.Current?.RequestedTheme ?? AppTheme.Dark) != AppTheme.Light;
     internal static Color SeriesColor(int index) => Color.FromArgb(IsDark ? Series[index].Dark : Series[index].Light);
-    internal static Color Grid => Color.FromArgb(IsDark ? "#1E1E22" : "#E5E5E9");
-    internal static Color AxisText => Color.FromArgb(IsDark ? "#8E9099" : "#62646D");
+    internal static Color Grid => Color.FromArgb(IsDark ? "#1F1F1F" : "#E6E6E6");
+    internal static Color AxisText => Color.FromArgb(IsDark ? "#B9B9B9" : "#595959");
 }
 
 internal sealed class ChartView : GraphicsView

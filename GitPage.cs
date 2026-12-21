@@ -12,7 +12,6 @@ public sealed class GitPage : WorkspaceView
     ];
 
     private readonly Picker operation = new() { Title = "Git operation", ItemsSource = Commands };
-    private readonly Entry reference = new() { Placeholder = "Branch or tag name" };
     private readonly Label output = new() { FontFamily = "Consolas" };
     private readonly Button run = new() { Text = "Run" };
     private readonly Button cancel = new() { Text = "Cancel", IsEnabled = false };
@@ -22,12 +21,18 @@ public sealed class GitPage : WorkspaceView
     public GitPage(ContentPage host, string directory) : base(host)
     {
         this.directory = directory;
-        operation.SelectedIndexChanged += (_, _) => reference.IsVisible = operation.SelectedIndex >= 7 && operation.SelectedIndex != 12;
         operation.SelectedIndex = 0;
         run.Clicked += async (_, _) =>
         {
-            if (operation.SelectedItem is string command)
-                await Execute(command, reference.Text?.Trim() ?? "", operation.SelectedIndex >= 5);
+            if (operation.SelectedItem is not string command)
+                return;
+            var index = operation.SelectedIndex;
+            var name = index >= 7 && index != 12
+                ? await Host.DisplayPromptAsync(command, index >= 13 ? "Tag name" : "Branch name", "Continue", "Cancel")
+                : "";
+            if (!IsLoaded || name is null || (index >= 7 && index != 12 && string.IsNullOrWhiteSpace(name)))
+                return;
+            await Execute(command, name.Trim(), index >= 5);
         };
         cancel.Clicked += (_, _) => active?.Cancel();
         run.Style = WorkspaceStyle.Get("PrimaryButton");
@@ -49,7 +54,7 @@ public sealed class GitPage : WorkspaceView
         Content = WorkspaceStyle.Stack(
             WorkspaceStyle.Section("Repository", new Label { Text = directory, LineBreakMode = LineBreakMode.CharacterWrap },
                 WorkspaceStyle.Actions(Quick("Fetch", "Fetch"), Quick("Pull", "Pull", true), Quick("Push", "Push", true), newBranch),
-                operation, reference, WorkspaceStyle.Actions(run, cancel)),
+                operation, WorkspaceStyle.Actions(run, cancel)),
             WorkspaceStyle.Output(output));
         Loaded += async (_, _) =>
         {
@@ -69,7 +74,7 @@ public sealed class GitPage : WorkspaceView
             return;
         using var request = new CancellationTokenSource();
         active = request;
-        operation.IsEnabled = reference.IsEnabled = run.IsEnabled = false;
+        operation.IsEnabled = run.IsEnabled = false;
         cancel.IsEnabled = true;
         try
         {
@@ -89,7 +94,7 @@ public sealed class GitPage : WorkspaceView
         {
             active = null;
             cancel.IsEnabled = false;
-            operation.IsEnabled = reference.IsEnabled = run.IsEnabled = true;
+            operation.IsEnabled = run.IsEnabled = true;
         }
     }
 }

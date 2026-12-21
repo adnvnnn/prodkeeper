@@ -31,11 +31,11 @@ public sealed class ReportsPage : WorkspaceView
         var copy = new Button { Text = "Copy summary" };
         copy.Clicked += async (_, _) => await Clipboard.Default.SetTextAsync(summary);
         Content = WorkspaceStyle.Stack(
-            WorkspaceStyle.Actions(
-                new HorizontalStackLayout { Spacing = 8, Children = { new Label { Text = "Project", VerticalOptions = LayoutOptions.Center }, project } },
+            WorkspaceStyle.Toolbar(WorkspaceStyle.Actions(
+                project,
                 new HorizontalStackLayout { Spacing = 8, Children = { new Label { Text = "From", VerticalOptions = LayoutOptions.Center }, start } },
-                new HorizontalStackLayout { Spacing = 8, Children = { new Label { Text = "To", VerticalOptions = LayoutOptions.Center }, end } },
-                refresh, copy),
+                new HorizontalStackLayout { Spacing = 8, Children = { new Label { Text = "To", VerticalOptions = LayoutOptions.Center }, end } }),
+                new HorizontalStackLayout { Spacing = 8, Children = { copy, refresh } }),
             results);
         Render();
     }
@@ -50,18 +50,15 @@ public sealed class ReportsPage : WorkspaceView
             var report = ActivityReport.Build(profile.ReadProjects(), (project.SelectedItem as Choice)?.Id, first, last);
             summary = report.Summary;
             results.Children.Add(new Label { Text = $"{first:d} to {last:d} · compared with the previous period", FontSize = 12.5 });
-            var tiles = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
+            var tiles = new List<View>();
             foreach (var metric in report.Metrics)
             {
                 var previous = $"Previous period {metric.Previous}";
                 var tile = WorkspaceStyle.Section(metric.Label, new Label { Text = metric.Current.ToString(), Style = WorkspaceStyle.Get("PageHeading") },
                     new Label { Text = metric.Detail.Length == 0 ? previous : $"{previous} · {metric.Detail}", FontSize = 12 });
-                tile.MinimumWidthRequest = 195;
-                tile.Margin = new Thickness(0, 0, 10, 10);
-                FlexLayout.SetGrow(tile, 1);
-                tiles.Children.Add(tile);
+                tiles.Add(tile);
             }
-            results.Children.Add(tiles);
+            results.Children.Add(WorkspaceStyle.AdaptiveGrid(tiles, 205));
             var labels = report.Buckets.Select(bucket => bucket.Label).ToArray();
             var tasksChart = new ChartView(labels,
             [

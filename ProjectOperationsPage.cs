@@ -61,7 +61,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
     private CancellationTokenSource? active;
     private bool restoring;
 
-    public ProjectOperationsPage(ContentPage host, EncryptedProfile profile, string projectId, string operationKind, string? group = null, bool consoleOnly = false) : base(host)
+    public ProjectOperationsPage(ContentPage host, EncryptedProfile profile, string projectId, string operationKind, string? group = null, bool consoleOnly = false, string? selectedConfig = null) : base(host)
     {
         this.profile = profile;
         this.projectId = projectId;
@@ -77,8 +77,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         category.SelectedIndexChanged += (_, _) => RefreshItems();
         items.SelectedIndexChanged += (_, _) =>
         {
-            RefreshForm();
-            remove.IsVisible = IsCollection && items.SelectedItem is not null;
+            remove.IsEnabled = items.SelectedItem is not null;
         };
         remove.Clicked += async (_, _) =>
         {
@@ -111,11 +110,6 @@ public sealed class ProjectOperationsPage : WorkspaceView
             }
             catch (Exception error) { output.Text = error.Message; }
         };
-        add.Clicked += (_, _) =>
-        {
-            items.SelectedIndex = -1;
-            RefreshForm();
-        };
         save.Clicked += (_, _) => Save();
         run.Clicked += async (_, _) => await RunOperationAsync();
         stop.Clicked += (_, _) => active?.Cancel();
@@ -136,14 +130,29 @@ public sealed class ProjectOperationsPage : WorkspaceView
         }
         else
         {
+            save.Style = WorkspaceStyle.Get("PrimaryButton");
+            var editor = WorkspaceStyle.Stack(form, WorkspaceStyle.Actions(save));
+            void Configure(bool create)
+            {
+                if (active is not null) return;
+                var previous = items.SelectedItem;
+                if (create) items.SelectedIndex = -1;
+                RefreshForm();
+                Edit(Current.Label, editor, () => items.SelectedItem = previous);
+            }
+            add.Clicked += (_, _) => Configure(true);
+            var edit = CommandButton("Configure", () => Configure(false));
+            edit.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: save));
+            var recent = CommandButton("Recent operations", () => { RefreshHistory(); Edit("Recent project operations", history); });
             Content = WorkspaceStyle.Stack(
-                WorkspaceStyle.Section(heading, category, WorkspaceStyle.Actions(items, add, remove), form,
-                    WorkspaceStyle.Actions(run, save, stop)),
-                WorkspaceStyle.Output(output),
-                WorkspaceStyle.Section("Recent project operations", history));
+                WorkspaceStyle.Section(heading, category, WorkspaceStyle.Actions(items, add, remove),
+                    WorkspaceStyle.Actions(run, edit, stop, recent)),
+                WorkspaceStyle.Output(output));
         }
         category.SelectedIndex = Array.FindIndex(availableOperations, operation => operation.Kind == operationKind);
-        RefreshHistory();
+        if (selectedConfig is not null && IsCollection && items.ItemsSource is IEnumerable<Choice> choices &&
+            choices.Any(choice => choice.Id == selectedConfig))
+            RefreshItems(selectedConfig);
     }
 
     internal override void Deactivate()
@@ -177,8 +186,8 @@ public sealed class ProjectOperationsPage : WorkspaceView
             .ToList() : [];
         items.ItemsSource = choices;
         items.SelectedItem = choices.Find(choice => choice.Id == select);
-        remove.IsVisible = IsCollection && items.SelectedItem is not null;
-        RefreshForm();
+        remove.IsVisible = IsCollection;
+        remove.IsEnabled = items.SelectedItem is not null;
     }
 
     private void RefreshForm()
@@ -203,7 +212,6 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 Children = { new Label { Text = Labels[field] }, input }
             };
             FlexLayout.SetBasis(group, new FlexBasis(input is Editor ? 1f : .49f, true));
-            FlexLayout.SetGrow(group, 1);
             form.Children.Add(group);
             controls.Add(field, input);
         }
@@ -289,9 +297,10 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 throw new InvalidOperationException("Enter a configuration name.");
             profile.SaveProjects(data);
             RefreshItems(ProjectOperations.Text(settings, "id"));
+            FinishEdit();
             output.Text = "Configuration saved.";
         }
-        catch (Exception error) { output.Text = error.Message; }
+        catch (Exception error) { ShowError(error); }
     }
 
     internal async Task RunOperationAsync()
@@ -335,16 +344,21 @@ public sealed class ProjectOperationsPage : WorkspaceView
         stop.IsEnabled = operation.Kind != "database-restore";
         output.Text = "Running…";
         var buffer = new StringBuilder();
+        var outputChanged = false;
         var consoleRefresh = Host.Dispatcher.CreateTimer();
         consoleRefresh.Interval = TimeSpan.FromMilliseconds(120);
-        consoleRefresh.Tick += (_, _) =>
+        void FlushOutput(object? sender, EventArgs args)
         {
+            string snapshot;
             lock (buffer)
             {
-                if (buffer.Length > 0)
-                    output.Text = buffer.ToString();
+                if (!outputChanged) return;
+                snapshot = buffer.ToString();
+                outputChanged = false;
             }
-        };
+            output.Text = snapshot;
+        }
+        consoleRefresh.Tick += FlushOutput;
         var started = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var status = "fail";
         string? artifact = null;
@@ -366,6 +380,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
                     lock (buffer)
                     {
                         buffer.AppendLine(line);
+                        outputChanged = true;
                         if (buffer.Length > 12000)
                             buffer.Remove(0, buffer.Length - 12000);
                     }
@@ -387,9 +402,11 @@ public sealed class ProjectOperationsPage : WorkspaceView
         finally
         {
             consoleRefresh.Stop();
+            consoleRefresh.Tick -= FlushOutput;
             active = null;
             restoring = false;
             category.IsEnabled = items.IsEnabled = form.IsEnabled = save.IsEnabled = add.IsEnabled = run.IsEnabled = true;
+            remove.IsEnabled = items.SelectedItem is not null;
             stop.IsEnabled = false;
             if (stop.Text == "Stop")
                 stop.IsVisible = false;
@@ -450,7 +467,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         while (log.Count > 20000)
             log.RemoveAt(0);
         profile.SaveProjects(data);
-        RefreshHistory();
+        if (history.IsLoaded) RefreshHistory();
     }
 
     private void RefreshHistory()

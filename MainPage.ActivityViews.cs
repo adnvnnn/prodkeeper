@@ -7,10 +7,14 @@ namespace ProdKeeper;
 
 public partial class MainPage
 {
-    private void RenderSettings()
+    private void RenderSettings(int selected = 0)
     {
         SettingsPanel.Children.Clear();
-        var theme = (string?)profile.ReadProjects()["settings"]?["theme"] ?? "dark";
+        var pages = new List<(string Title, View Content)>();
+        void AddPage(string title, params View[] controls) =>
+            pages.Add((title, Section("", controls)));
+        var preferences = profile.ReadProjects()["settings"];
+        var theme = (string?)preferences?["theme"] ?? "dark";
         var themes = new[] { ("system", "Match system"), ("light", "Light"), ("dark", "Dark") };
         var appearance = themes.Select(item => ActionButton(item.Item2, () =>
         {
@@ -21,17 +25,17 @@ public partial class MainPage
                 settings["theme"] = item.Item1;
                 profile.SaveProjects(data);
                 ApplyTheme(item.Item1);
-                RenderSettings();
+                RenderSettings(selected);
             }
             catch (Exception error) { Status.Text = error.Message; }
         }, theme == item.Item1 ? "PrimaryButton" : null)).ToArray();
-        SettingsPanel.Children.Add(Section("Appearance", Actions(appearance)));
-        SettingsPanel.Children.Add(Section("Security and master password",
+        AddPage("Appearance", Actions(appearance));
+        AddPage("Security and master password",
             Caption("Projects, activity and secrets are encrypted on disk."),
             Actions(ActionButton("Lock now", () => OnLock(null, EventArgs.Empty), "PrimaryButton"),
-                ActionButton("Change master password", () => OnPasswordSettings(null, EventArgs.Empty)))));
+                ActionButton("Change master password", () => OnPasswordSettings(null, EventArgs.Empty))));
         var limits = new[] { 0, 1, 2, 3, 4, 5, 6, 8 };
-        var current = (int?)profile.ReadProjects()["settings"]?["wip"] ?? 3;
+        var current = (int?)preferences?["wip"] ?? 3;
         if (!limits.Contains(current))
             limits = [..limits, current];
         var wip = new Picker { Title = "Work in progress limit",
@@ -50,11 +54,11 @@ public partial class MainPage
             }
             catch (Exception error) { Status.Text = error.Message; }
         };
-        SettingsPanel.Children.Add(Section("Tasks",
-            Caption("Warn when too many tasks are in progress across all projects. Blocked tasks do not count."), wip));
+        AddPage("Tasks",
+            Caption("Warn when too many tasks are in progress across all projects. Blocked tasks do not count."), wip);
         var notify = new Switch
         {
-            IsToggled = (bool?)profile.ReadProjects()["settings"]?["notifyOn"] ?? true,
+            IsToggled = (bool?)preferences?["notifyOn"] ?? true,
             HorizontalOptions = LayoutOptions.Start
         };
         notify.Toggled += (_, _) =>
@@ -71,15 +75,15 @@ public partial class MainPage
             }
             catch (Exception error) { Status.Text = error.Message; }
         };
-        SettingsPanel.Children.Add(Section("Notifications",
+        AddPage("Notifications",
             Caption("Show a Windows notification when a new critical alert appears, such as a failed deploy, a failed backup or an unhealthy site. The tray icon always shows the current status."),
             new HorizontalStackLayout
             {
                 Spacing = 8,
                 Children = { notify, new Label { Text = "Windows notifications for critical alerts", VerticalOptions = LayoutOptions.Center } }
-            }));
+            });
         var healthIntervals = new[] { 0, 1, 5, 15, 60 };
-        var healthCurrent = (int?)profile.ReadProjects()["settings"]?["healthMin"] ?? 5;
+        var healthCurrent = (int?)preferences?["healthMin"] ?? 5;
         if (!healthIntervals.Contains(healthCurrent))
             healthCurrent = 5;
         var health = new Picker
@@ -103,14 +107,37 @@ public partial class MainPage
             }
             catch (Exception error) { Status.Text = error.Message; }
         };
-        SettingsPanel.Children.Add(Section("Health monitoring",
-            Caption("How often sites are checked automatically. Failed checks appear in Alerts and as Windows notifications."), health));
-        SettingsPanel.Children.Add(Section("Encrypted backup",
+        AddPage("Health monitoring",
+            Caption("How often sites are checked automatically. Failed checks appear in Alerts and as Windows notifications."), health);
+        AddPage("Encrypted backup",
             Caption("An encrypted backup contains your project data and secrets."),
             Actions(ActionButton("Save backup", () => OnExport(null, EventArgs.Empty), "PrimaryButton"),
-                ActionButton("Import previous profile", () => OnRestorePrevious(null, EventArgs.Empty)))));
-        SettingsPanel.Children.Add(Section("System information",
-            Caption("Data folder"), new Label { Text = FileSystem.AppDataDirectory, FontFamily = "Consolas", LineBreakMode = LineBreakMode.CharacterWrap }));
+                ActionButton("Import previous profile", () => OnRestorePrevious(null, EventArgs.Empty))));
+        AddPage("System information",
+            Caption("Data folder"), new Label { Text = FileSystem.AppDataDirectory, FontFamily = "Consolas", LineBreakMode = LineBreakMode.CharacterWrap });
+
+        var categories = new Picker
+        {
+            Title = "Settings category",
+            ItemsSource = pages.Select(page => page.Title).ToArray(),
+            SelectedIndex = selected,
+            HorizontalOptions = LayoutOptions.Start,
+            MinimumWidthRequest = 260
+        };
+        var body = new ContentView { Content = pages[selected].Content };
+        categories.SelectedIndexChanged += (_, _) =>
+        {
+            if (categories.SelectedIndex < 0 || section != "Settings" || !SettingsPanel.Children.Contains(categories))
+                return;
+            selected = categories.SelectedIndex;
+            Remember(new Visit("Settings", Category: selected));
+            body.Content = pages[selected].Content;
+            Reveal(body);
+            Status.Text = "";
+            _ = MainScroll.ScrollToAsync(0, 0, false);
+        };
+        SettingsPanel.Children.Add(categories);
+        SettingsPanel.Children.Add(body);
     }
 
     private void RenderHistory()
@@ -132,7 +159,7 @@ public partial class MainPage
         var rows = new VerticalStackLayout { Spacing = 0 };
         var count = Caption("");
         count.VerticalOptions = LayoutOptions.Center;
-        var clear = ActionButton("Clear", async () =>
+        var clear = ActionButton("Clear all", async () =>
         {
             if (!await DisplayAlertAsync("Clear operation history", "Clear the history of all operations?", "Clear", "Cancel") || !profile.IsUnlocked)
                 return;
@@ -146,7 +173,9 @@ public partial class MainPage
             }
             catch (Exception error) { Status.Text = error.Message; }
         }, "DangerButton");
-        HistoryPanel.Children.Add(Actions(kind, project, count, clear));
+        kind.WidthRequest = 160;
+        project.WidthRequest = 184;
+        HistoryPanel.Children.Add(Toolbar(Actions(project, kind, count), clear));
         HistoryPanel.Children.Add(Panel(rows, new Thickness(16)));
 
         void Update()
@@ -158,7 +187,7 @@ public partial class MainPage
                          (selectedKind.Id.Length == 0 || Field(item, "kind") == selectedKind.Id ||
                           selectedKind.Id == "database-restore" && Field(item, "kind") == "dbrestore") &&
                          (selectedProject.Id.Length == 0 || Field(item, "projectId") == selectedProject.Id)).ToArray();
-            count.Text = $"{matches.Length} {(matches.Length == 1 ? "entry" : "entries")}";
+            count.Text = matches.Length > 150 ? $"150 of {matches.Length} entries" : $"{matches.Length} {(matches.Length == 1 ? "entry" : "entries")}";
             foreach (var item in matches.Take(150))
             {
                 var name = projects.Find(choice => choice.Id == Field(item, "projectId"))?.Label ?? "";
@@ -172,9 +201,9 @@ public partial class MainPage
                     "ok" => "Success", "fail" => "Failed", "cancel" or "killed" => "Stopped", _ => state
                 });
                 if (state == "ok")
-                    badge.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb("#138A5A"), Color.FromArgb("#3ECF8E"));
+                    badge.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb("#686868"), Color.FromArgb("#999999"));
                 if (state == "fail")
-                    badge.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb("#D62C3B"), Color.FromArgb("#F0525F"));
+                    badge.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb("#181818"), Color.FromArgb("#FAFAFA"));
                 badge.VerticalOptions = LayoutOptions.Center;
                 detail.Add(badge, 1);
                 void OpenLog()
@@ -186,13 +215,12 @@ public partial class MainPage
                 var open = ActionButton("Log", OpenLog, "NavButton");
                 ToolTipProperties.SetText(open, "View operation log");
                 detail.Add(open, 2);
-                HoverRow(detail);
                 if (rows.Children.Count > 0)
                     rows.Children.Add(Divider());
                 rows.Children.Add(detail);
             }
             if (rows.Children.Count == 0)
-                rows.Children.Add(Caption("No operations recorded yet"));
+                rows.Children.Add(Caption(selectedKind.Id.Length > 0 || selectedProject.Id.Length > 0 ? "No operations match these filters." : "No operations recorded yet."));
         }
 
         kind.SelectedIndexChanged += (_, _) => Update();
@@ -204,13 +232,10 @@ public partial class MainPage
     {
         VaultRows.Children.Clear();
         var projectId = section == "Project" ? (Projects.SelectedItem as Choice)?.Id : null;
-        var toolbar = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 12 };
-        var description = Caption(projectId is null ? "All items are encrypted with your master password and AES-256."
-            : "Secrets for this project and global items");
+        var description = Caption(projectId is null ? "All encrypted items" : "Project and global items");
         description.VerticalOptions = LayoutOptions.Center;
-        toolbar.Add(description);
-        toolbar.Add(ActionButton("+ New item", () => OnNewVault(null, EventArgs.Empty), "PrimaryButton"), 1);
-        VaultRows.Children.Add(toolbar);
+        VaultRows.Children.Add(Toolbar(description,
+            ActionButton("+ New item", () => OnNewVault(null, EventArgs.Empty), "PrimaryButton")));
         var projects = Records(profile.ReadProjects(), "projects").ToArray();
         var rows = new VerticalStackLayout();
         foreach (var item in Records(profile.ReadVault(), "entries"))
@@ -278,7 +303,6 @@ public partial class MainPage
                     VaultEntries.SelectedItem = choices.Find(choice => choice.Id == id);
                 ShowVaultEditor("Edit item");
             }, "NavButton"), 4);
-            HoverRow(row);
             if (rows.Children.Count > 0)
                 rows.Children.Add(Divider());
             rows.Children.Add(row);

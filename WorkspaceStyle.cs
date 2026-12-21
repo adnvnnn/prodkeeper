@@ -4,51 +4,50 @@ internal static class WorkspaceStyle
 {
     internal static Style Get(string key) => (Style)Application.Current!.Resources[key];
 
+    internal static void Reveal(View view)
+    {
+        const string transition = "Reveal";
+        view.AbortAnimation(transition);
+        view.Opacity = 1;
+        view.TranslationY = 0;
+        if (!view.IsLoaded || !new Windows.UI.ViewManagement.UISettings().AnimationsEnabled)
+            return;
+
+        new Animation(progress =>
+        {
+            view.Opacity = 0.65 + 0.35 * progress;
+            view.TranslationY = 5 * (1 - progress);
+        }).Commit(view, transition, length: 150, easing: Easing.CubicOut);
+    }
+
     internal static BoxView Divider()
     {
         var rule = new BoxView { HeightRequest = 1, VerticalOptions = LayoutOptions.End, InputTransparent = true };
-        rule.SetAppThemeColor(BoxView.ColorProperty, Color.FromArgb("#E5E5E9"), Color.FromArgb("#1E1E22"));
+        rule.SetAppThemeColor(BoxView.ColorProperty, Color.FromArgb("#D8D8D8"), Color.FromArgb("#555555"));
         return rule;
-    }
-
-    internal static void HoverRow(View row)
-    {
-        var pointer = new PointerGestureRecognizer();
-        pointer.PointerEntered += (_, _) => row.SetAppThemeColor(VisualElement.BackgroundColorProperty,
-            Color.FromArgb("#F6F6F8"), Color.FromArgb("#151518"));
-        pointer.PointerExited += (_, _) => row.ClearValue(VisualElement.BackgroundColorProperty);
-        row.GestureRecognizers.Add(pointer);
-    }
-
-    internal static void HoverCard(Border card, View target)
-    {
-        var pointer = new PointerGestureRecognizer();
-        pointer.PointerEntered += (_, _) => card.SetAppTheme<Brush>(Border.StrokeProperty,
-            new SolidColorBrush(Color.FromArgb("#D3D3DA")), new SolidColorBrush(Color.FromArgb("#2B2B31")));
-        pointer.PointerExited += (_, _) => card.ClearValue(Border.StrokeProperty);
-        target.GestureRecognizers.Add(pointer);
     }
 
     internal static Border Panel(View content, Thickness padding = default, bool raised = false) => new()
     {
         Style = Get(raised ? "RaisedSurface" : "Surface"),
+        VerticalOptions = LayoutOptions.Start,
         Padding = padding,
         Content = content
     };
 
     internal static View Section(string title, params View[] controls)
     {
-        var content = new VerticalStackLayout { Spacing = 10 };
+        var content = new VerticalStackLayout { Spacing = 12 };
         if (title.Length > 0)
             content.Children.Add(new Label { Text = title, FontAttributes = FontAttributes.Bold });
         foreach (var control in controls)
             content.Children.Add(control);
-        return Panel(content, new Thickness(18, 16));
+        return Panel(content, new Thickness(16, 14));
     }
 
     internal static VerticalStackLayout Stack(params View[] sections)
     {
-        var content = new VerticalStackLayout { Spacing = 14 };
+        var content = new VerticalStackLayout { Spacing = 12 };
         foreach (var section in sections)
             content.Children.Add(section);
         return content;
@@ -65,12 +64,64 @@ internal static class WorkspaceStyle
         return actions;
     }
 
+    internal static Grid AdaptiveGrid(IReadOnlyList<View> items, double minimumWidth)
+    {
+        var grid = new Grid { ColumnSpacing = 12, RowSpacing = 12 };
+        foreach (var item in items)
+            grid.Children.Add(item);
+
+        void ArrangeItems()
+        {
+            var columns = Math.Max(1, (int)((grid.Width + grid.ColumnSpacing) / (minimumWidth + grid.ColumnSpacing)));
+            if (columns == grid.ColumnDefinitions.Count)
+                return;
+            grid.ColumnDefinitions.Clear();
+            grid.RowDefinitions.Clear();
+            for (var column = 0; column < columns; column++)
+                grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            for (var i = 0; i < items.Count; i++)
+            {
+                if (i % columns == 0)
+                    grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                Grid.SetRow(items[i], i / columns);
+                Grid.SetColumn(items[i], i % columns);
+            }
+        }
+
+        ArrangeItems();
+        grid.SizeChanged += (_, _) => ArrangeItems();
+        return grid;
+    }
+
+    internal static View Toolbar(View filters, View commands, bool embedded = false)
+    {
+        var bar = new Grid
+        {
+            ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)],
+            RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)],
+            ColumnSpacing = 12
+        };
+        commands.HorizontalOptions = LayoutOptions.End;
+        bar.Add(filters);
+        bar.Add(commands, 1);
+        bar.SizeChanged += (_, _) =>
+        {
+            var compact = bar.Width < 660;
+            Grid.SetColumnSpan(filters, compact ? 2 : 1);
+            Grid.SetRow(commands, compact ? 1 : 0);
+            Grid.SetColumn(commands, compact ? 0 : 1);
+            Grid.SetColumnSpan(commands, compact ? 2 : 1);
+            bar.RowSpacing = compact ? 8 : 0;
+        };
+        return embedded ? bar : Panel(bar, new Thickness(14, 9));
+    }
+
     internal static View Output(Label label, bool scrollable = false)
     {
         View content = label;
         if (scrollable)
         {
-            var scroll = new ScrollView { Content = label, HeightRequest = 300 };
+            var scroll = new ScrollView { Content = label, MaximumHeightRequest = 300 };
             label.PropertyChanged += (_, args) =>
             {
                 if (args.PropertyName == nameof(Label.Text) && scroll.IsLoaded)
@@ -79,7 +130,7 @@ internal static class WorkspaceStyle
             content = scroll;
         }
         var panel = Panel(content, new Thickness(14, 12), raised: true);
-        panel.SetAppThemeColor(VisualElement.BackgroundColorProperty, Color.FromArgb("#EBEBEE"), Color.FromArgb("#060607"));
+        panel.SetAppThemeColor(VisualElement.BackgroundColorProperty, Color.FromArgb("#E4E4E4"), Color.FromArgb("#191919"));
         label.FontSize = 12.5;
         label.LineBreakMode = LineBreakMode.CharacterWrap;
         panel.SetBinding(VisualElement.IsVisibleProperty, new Binding(nameof(Label.Text), source: label,

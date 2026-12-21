@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace ProdKeeper.Core;
 
-public sealed record AlertItem(string ProjectId, string ProjectName, string Severity, string Text, string Target);
+public sealed record AlertItem(string ProjectId, string ProjectName, string Severity, string Text, string Target, string RefId = "");
 
 public static class AlertCenter
 {
@@ -15,7 +15,7 @@ public static class AlertCenter
         var history = Items(data, "history").ToArray();
         var checks = data["checks"] as JsonObject;
         var databases = Items(vault, "entries")
-            .Where(entry => ProjectOperations.Text(entry, "kind") == "db")
+            .Where(entry => ProjectOperations.Text(entry, "kind") == "db" && ProjectOperations.Text(entry, "secret").Length > 0)
             .Select(entry => ProjectOperations.Text(entry, "id"))
             .ToHashSet();
 
@@ -72,7 +72,9 @@ public static class AlertCenter
                     continue;
                 var run = LastRun(isDatabase ? "dbupdate" : "publish", ProjectOperations.Text(op, "id"));
                 if (run is not null && ProjectOperations.Text(run, "status") == "fail")
-                    Add("bad", $"The last {(isDatabase ? "database update" : "publish")} \"{ProjectOperations.Text(op, "name")}\" failed", isDatabase ? "db" : "deploy");
+                    alerts.Add(new(projectId, projectName, "bad",
+                        $"The last {(isDatabase ? "database update" : "publish")} \"{ProjectOperations.Text(op, "name")}\" failed",
+                        isDatabase ? "db" : "deploy", isDatabase ? ProjectOperations.Text(op, "id") : ""));
             }
             foreach (var backup in Items(project, "backups"))
             {
@@ -114,7 +116,8 @@ public static class AlertCenter
                 var last = samples?.OfType<JsonObject>().LastOrDefault();
                 if (last is null || (bool?)last["ok"] == true)
                     continue;
-                var label = ProjectOperations.Text(endpoint, "name", url.Length > 0 ? url : checkUrl);
+                var name = ProjectOperations.Text(endpoint, "name");
+                var label = name.Length > 0 ? name : url.Length > 0 ? url : checkUrl;
                 var error = ProjectOperations.Text(last, "error");
                 var code = ProjectOperations.Text(last, "s");
                 var detail = error.Length > 0 ? error : code is "" or "0" ? "no response" : $"HTTP {code}";

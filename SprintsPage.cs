@@ -11,16 +11,19 @@ public sealed class SprintsPage : WorkspaceView
     private readonly Label summary = new();
     private readonly Label status = new();
 
+    private readonly Button startSprint = new() { Text = "Start sprint" };
+    private readonly Button closeSprint = new() { Text = "Close sprint" };
+    private readonly Label currentSprint = new() { VerticalOptions = LayoutOptions.Center };
+
     public SprintsPage(ContentPage host, EncryptedProfile profile, string projectId) : base(host)
     {
         this.profile = profile;
         this.projectId = projectId;
-        var start = new Button { Text = "Start sprint", Style = WorkspaceStyle.Get("PrimaryButton") };
-        start.Clicked += Start;
-        var close = new Button { Text = "Close sprint" };
-        close.Clicked += Close;
+        startSprint.Style = WorkspaceStyle.Get("PrimaryButton");
+        startSprint.Clicked += Start;
+        closeSprint.Clicked += Close;
         Content = WorkspaceStyle.Stack(
-            WorkspaceStyle.Actions(start, close),
+            WorkspaceStyle.Toolbar(currentSprint, new HorizontalStackLayout { Children = { startSprint, closeSprint } }),
             WorkspaceStyle.Section("Sprint history", summary, status));
         Refresh();
     }
@@ -37,6 +40,10 @@ public sealed class SprintsPage : WorkspaceView
     private void Refresh()
     {
         var project = Project(profile.ReadProjects());
+        var active = Active(project);
+        startSprint.IsVisible = active is null;
+        closeSprint.IsVisible = active is not null;
+        currentSprint.Text = active is null ? "No active sprint" : $"Active · {ProjectOperations.Text(active, "name")}";
         var lines = Items(project, "sprints").Reverse().Select(sprint =>
         {
             var name = ProjectOperations.Text(sprint, "name");
@@ -50,8 +57,6 @@ public sealed class SprintsPage : WorkspaceView
             return $"{name} · {state} · {period} · {progress}\n{ProjectOperations.Text(sprint, "goal")}";
         });
         summary.Text = string.Join("\n\n", lines);
-        if (summary.Text.Length == 0)
-            summary.Text = "No sprints yet";
         if (summary.Text.Length == 0)
             summary.Text = "No sprints yet.";
     }

@@ -30,18 +30,40 @@ public sealed class FeatureFlagsPage : WorkspaceView
             new Choice(ProjectOperations.Text(env, "id"), ProjectOperations.Text(env, "name", ProjectOperations.Text(env, "url")))).ToList();
         environments.SelectedIndex = 0;
         flags.SelectedIndexChanged += (_, _) => RefreshForm();
-        environments.SelectedIndexChanged += (_, _) => RefreshForm();
+        environments.SelectedIndexChanged += (_, _) => RefreshRollout();
         RefreshFlags();
 
         var save = Button("Save flag", (_, _) => Save());
         save.Style = WorkspaceStyle.Get("PrimaryButton");
+        var editor = WorkspaceStyle.Stack(key, description, kind, variants, environments,
+            WorkspaceStyle.Actions(new Label { Text = "Enabled" }, enabled), percent, WorkspaceStyle.Actions(save));
+        var export = WorkspaceStyle.Stack(path, WorkspaceStyle.Actions(Button("Write JSON files", Write)));
+        void OpenFlag(bool create)
+        {
+            var previous = flags.SelectedItem;
+            var previousEnvironment = environments.SelectedIndex;
+            if (create) flags.SelectedIndex = -1;
+            RefreshForm();
+            Edit(flags.SelectedItem is null ? "New flag" : "Edit flag", editor, () =>
+            {
+                flags.SelectedItem = previous;
+                environments.SelectedIndex = previousEnvironment;
+            });
+        }
+        var edit = CommandButton("Edit flag", () => OpenFlag(false));
+        var delete = Button("Delete flag", Delete);
+        void UpdateActions() => edit.IsEnabled = delete.IsEnabled = flags.SelectedItem is not null;
+        flags.SelectedIndexChanged += (_, _) => UpdateActions();
+        UpdateActions();
         Content = WorkspaceStyle.Stack(
-            WorkspaceStyle.Section("Flag configuration",
-                flags, WorkspaceStyle.Actions(Button("New flag", (_, _) => { flags.SelectedIndex = -1; RefreshForm(); })),
-                key, description, kind, variants, environments,
-                WorkspaceStyle.Actions(new Label { Text = "Enabled" }, enabled), percent,
-                WorkspaceStyle.Actions(save, Button("Delete flag", Delete))),
-            WorkspaceStyle.Section("JSON output", path, WorkspaceStyle.Actions(Button("Write JSON files", Write)), status));
+            WorkspaceStyle.Section("Flag configuration", flags, WorkspaceStyle.Actions(
+                CommandButton("New flag", () => OpenFlag(true)), edit, delete,
+                CommandButton("JSON output", () =>
+                {
+                    var saved = path.Text;
+                    Edit("JSON output", export, () => path.Text = saved);
+                }))),
+            status);
     }
 
     private static Button Button(string label, EventHandler handler)
@@ -74,6 +96,12 @@ public sealed class FeatureFlagsPage : WorkspaceView
         description.Text = ProjectOperations.Text(flag, "desc");
         kind.SelectedIndex = Math.Max(0, Array.IndexOf(Kinds, ProjectOperations.Text(flag, "kind")));
         variants.Text = ProjectOperations.Text(flag, "variants", "control:50,new:50");
+        RefreshRollout();
+    }
+
+    private void RefreshRollout()
+    {
+        var flag = SelectedFlag(Project(profile.ReadProjects())) ?? new JsonObject();
         var environment = (environments.SelectedItem as Choice)?.Id ?? "default";
         var state = flag["env"]?[environment];
         enabled.IsToggled = (bool?)state?["on"] ?? false;
@@ -111,9 +139,10 @@ public sealed class FeatureFlagsPage : WorkspaceView
             states[(environments.SelectedItem as Choice)?.Id ?? "default"] = new JsonObject { ["on"] = enabled.IsToggled, ["pct"] = rollout };
             profile.SaveProjects(data);
             RefreshFlags(ProjectOperations.Text(flag, "id"));
+            FinishEdit();
             status.Text = "Flag saved.";
         }
-        catch (Exception error) { status.Text = error.Message; }
+        catch (Exception error) { ShowError(error); }
     }
 
     private async void Delete(object? sender, EventArgs e)
@@ -148,9 +177,10 @@ public sealed class FeatureFlagsPage : WorkspaceView
             FeatureFlags.WriteFiles(files);
             Project(data)["flagsFile"] = pattern;
             profile.SaveProjects(data);
+            FinishEdit();
             status.Text = $"Wrote {files.Count} file(s).";
         }
-        catch (Exception error) { status.Text = error.Message; }
+        catch (Exception error) { ShowError(error); }
     }
 
     private sealed record Choice(string Id, string Name)

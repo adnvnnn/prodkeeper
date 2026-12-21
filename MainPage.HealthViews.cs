@@ -45,8 +45,8 @@ public partial class MainPage
                     Actions(ActionButton("Close", CloseDialog))), "TaskCheck");
                 bar.WidthRequest = 11;
                 bar.Margin = new Thickness(0, 0, 3, 4);
-                bar.SetAppThemeColor(Button.BackgroundColorProperty, Color.FromArgb(ok ? "#138A5A" : "#D62C3B"),
-                    Color.FromArgb(ok ? "#3ECF8E" : "#F0525F"));
+                bar.SetAppThemeColor(Button.BackgroundColorProperty, Color.FromArgb(ok ? "#686868" : "#181818"),
+                    Color.FromArgb(ok ? "#999999" : "#FAFAFA"));
                 SemanticProperties.SetDescription(bar, $"{status}, {stamp}");
                 ToolTipProperties.SetText(bar, $"{stamp} · {detail}");
                 track.Children.Add(bar);

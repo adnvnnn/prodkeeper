@@ -31,6 +31,10 @@ public partial class MainPage
     internal void Shutdown()
     {
         StopHealthTimer();
+        ProjectOperationsPage.OperationCompleted -= OnOperationCompleted;
+        toastToken?.Cancel();
+        toastToken?.Dispose();
+        toastToken = null;
         tray?.Dispose();
         tray = null;
     }
@@ -43,9 +47,15 @@ public partial class MainPage
             TrayService.Activate(WinRT.Interop.WindowNative.GetWindowHandle(other));
     }
 
-    internal void SyncAlerts(bool first = false)
+    private long alertRevision = -1;
+    private long lastAlertCheck;
+
+    internal void SyncAlerts(bool first = false, bool force = false)
     {
         if (!profile.IsUnlocked)
+            return;
+        // Reuse only the alert results, never the decrypted documents.
+        if (!first && !force && alertRevision == profile.Revision && Environment.TickCount64 - lastAlertCheck < 30000)
             return;
         try
         {
@@ -67,6 +77,8 @@ public partial class MainPage
             seenAlerts.RemoveWhere(key => !keys.Contains(key));
             foreach (var key in keys)
                 seenAlerts.Add(key);
+            alertRevision = profile.Revision;
+            lastAlertCheck = Environment.TickCount64;
             var isFirst = first || !alertsInitialized;
             alertsInitialized = true;
             if (fresh.Length == 0)
@@ -158,8 +170,8 @@ public partial class MainPage
         else
         {
             AlertsButton.SetAppThemeColor(Button.TextColorProperty,
-                Color.FromArgb(critical ? "#D62C3B" : "#B56A00"),
-                Color.FromArgb(critical ? "#F0525F" : "#E8A23A"));
+                Color.FromArgb(critical ? "#181818" : "#505050"),
+                Color.FromArgb(critical ? "#FAFAFA" : "#C4C4C4"));
             ToolTipProperties.SetText(AlertsButton, critical
                 ? $"{count} alerts, {currentAlerts.Count(alert => alert.Severity == "bad")} critical"
                 : $"{count} warnings");
@@ -170,7 +182,7 @@ public partial class MainPage
     {
         if (!profile.IsUnlocked)
             return;
-        SyncAlerts();
+        SyncAlerts(force: true);
         var rows = new List<View>();
         if (currentAlerts.Count == 0)
             rows.Add(Caption("Nothing needs attention."));
@@ -201,8 +213,8 @@ public partial class MainPage
             VerticalOptions = LayoutOptions.Start, Margin = new Thickness(0, 5, 0, 0)
         };
         dot.SetAppThemeColor(BoxView.ColorProperty,
-            Color.FromArgb(item.Severity == "bad" ? "#D62C3B" : "#B56A00"),
-            Color.FromArgb(item.Severity == "bad" ? "#F0525F" : "#E8A23A"));
+            Color.FromArgb(item.Severity == "bad" ? "#181818" : "#505050"),
+            Color.FromArgb(item.Severity == "bad" ? "#FAFAFA" : "#C4C4C4"));
         if (dismissed)
             dot.Opacity = 0.35;
         row.Add(dot);
@@ -222,7 +234,6 @@ public partial class MainPage
         var tap = new TapGestureRecognizer();
         tap.Tapped += (_, _) => OpenAlert(item);
         row.GestureRecognizers.Add(tap);
-        HoverRow(row);
         return row;
     }
 
@@ -234,9 +245,10 @@ public partial class MainPage
         {
             Projects.SelectedItem = choice;
             taskList = false;
-            ShowSection("Project");
-            if (alert.Target != "tasks")
-                ShowProjectTab(alert.Target);
+            var visit = alert.Target == "db" && alert.RefId.Length > 0
+                ? new Visit("Project", choice.Id, "db", "dbupdate", alert.RefId)
+                : new Visit("Project", choice.Id, alert.Target);
+            ShowSection("Project", visit);
             return;
         }
         ShowSection(alert.Target switch { "Tasks" => "Tasks", "Projects" => "Projects", _ => "Vault" });
@@ -253,10 +265,11 @@ public partial class MainPage
     {
         ToastLabel.Text = message;
         ToastLabel.SetAppThemeColor(Label.TextColorProperty,
-            Color.FromArgb(bad ? "#D62C3B" : "#151517"),
-            Color.FromArgb(bad ? "#F0525F" : "#EDEDEF"));
+            Color.FromArgb(bad ? "#181818" : "#262626"),
+            Color.FromArgb(bad ? "#FAFAFA" : "#EAEAEA"));
         Toast.IsVisible = true;
         toastToken?.Cancel();
+        toastToken?.Dispose();
         var token = new CancellationTokenSource();
         toastToken = token;
         _ = Task.Delay(bad ? 4500 : 2200, token.Token).ContinueWith(task =>
