@@ -99,6 +99,7 @@ public partial class MainPage
                             collapsedProjects.Add(id);
                         RefreshProjectCards();
                     }, "NavButton");
+                    toggle.StyleId = "PlainIcon";
                     toggle.Padding = 0;
                     toggle.FontFamily = "Segoe MDL2 Assets";
                     toggle.FontSize = 14;
@@ -117,6 +118,7 @@ public partial class MainPage
                     {
                         var path = Field(project, "repoPath");
                         var folder = ActionButton("", async () => await OpenProjectFolderAsync(path), "NavButton");
+                        folder.StyleId = "PlainIcon";
                         folder.HorizontalOptions = LayoutOptions.Start;
                         folder.VerticalOptions = LayoutOptions.Center;
                         folder.WidthRequest = 36;
@@ -200,15 +202,6 @@ public partial class MainPage
             PathLinks.Children.Add(link);
         }
         ToolTipProperties.SetText(PathLinks, hierarchy.Path(id));
-        var repo = Field(project, "repoPath");
-
-        OpenProjectFolder.CommandParameter = Directory.Exists(repo) ? repo : null;
-    }
-
-    private async void OnOpenProjectFolder(object? sender, EventArgs e)
-    {
-        if (OpenProjectFolder.CommandParameter is string path)
-            await OpenProjectFolderAsync(path);
     }
 
     private async Task OpenProjectFolderAsync(string path)
@@ -249,8 +242,7 @@ public partial class MainPage
         NewVaultItem.IsVisible = VaultPanel.IsVisible;
         ProjectTabCrumb.IsVisible = destination != "overview";
         ProjectTabCrumb.Text = ProjectTabCrumb.IsVisible ? "/  " + ProjectTabTitle(destination) : "";
-        ProjectActions.IsVisible = destination == "overview";
-        FolderAction.IsVisible = OpenProjectFolder.CommandParameter is string;
+        EditProjectButton.IsVisible = destination == "overview";
 
         var selectedProject = destination is "git" or "status" ? Find(data ?? profile.ReadProjects(), "projects", project) : null;
         var repo = selectedProject is null ? "" : Field(selectedProject, "repoPath");

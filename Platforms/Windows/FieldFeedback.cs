@@ -135,7 +135,7 @@ internal static class FieldFeedback
         }
         if (view is Button && field is Microsoft.UI.Xaml.Controls.Button button)
         {
-            var key = view.StyleId == "Breadcrumb" ? "BreadcrumbTemplate" : "WorkspaceButtonTemplate";
+            var key = view.StyleId is "Breadcrumb" or "PlainIcon" ? "PlainButtonTemplate" : "WorkspaceButtonTemplate";
             if (Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue(key, out var template)
                 && template is Microsoft.UI.Xaml.Controls.ControlTemplate buttonTemplate)
                 button.Template = buttonTemplate;

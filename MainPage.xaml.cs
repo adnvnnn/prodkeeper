@@ -173,7 +173,7 @@ public partial class MainPage : ContentPage
         ProjectCards.IsVisible = section == "Projects";
         Projects.IsVisible = false;
         ProjectEditor.IsVisible = false;
-        ProjectActions.IsVisible = false;
+        EditProjectButton.IsVisible = false;
         NewVaultItem.IsVisible = section == "Vault";
         ProjectsLink.IsVisible = section == "Project";
         TaskPanel.IsVisible = section == "Tasks";
@@ -399,7 +399,6 @@ public partial class MainPage : ContentPage
         editingProject = null;
         ParentProject.ItemsSource = null;
 
-        OpenProjectFolder.CommandParameter = null;
         HistoryPanel.Children.Clear();
         SettingsPanel.Children.Clear();
         VaultRows.Children.Clear();

@@ -174,7 +174,7 @@
                     </Setter.Value>
                 </Setter>
             </Style>
-            <ControlTemplate x:Key="BreadcrumbTemplate" TargetType="Button">
+            <ControlTemplate x:Key="PlainButtonTemplate" TargetType="Button">
                 <ContentPresenter Background="Transparent" Content="{TemplateBinding Content}"
                                   ContentTemplate="{TemplateBinding ContentTemplate}"
                                   Padding="{TemplateBinding Padding}" Foreground="{TemplateBinding Foreground}"

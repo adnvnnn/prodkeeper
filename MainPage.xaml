@@ -106,15 +106,8 @@
                                 IsVisible="{Binding Source={x:Reference TaskPanel}, Path=IsVisible}" />
                         <Button x:Name="NewVaultItem" Grid.Column="1" Text="+ New item" HeightRequest="40" Margin="12,0,0,0"
                                 Style="{StaticResource PrimaryButton}" Clicked="OnNewVault" IsVisible="False" />
-                        <HorizontalStackLayout x:Name="ProjectActions" Grid.Column="1" IsVisible="False" Margin="12,0,0,0" Spacing="8">
-                            <Grid x:Name="FolderAction" WidthRequest="40" HeightRequest="40">
-                                <Button x:Name="OpenProjectFolder" Style="{StaticResource NavButton}" Padding="0" MinimumWidthRequest="0"
-                                        SemanticProperties.Description="Open folder" ToolTipProperties.Text="Open folder" Clicked="OnOpenProjectFolder" />
-                                <Path Style="{StaticResource TreeIcon}" InputTransparent="True"
-                                      Data="M 3 6 Q 3 4 5 4 H 9 L 11 6 H 17 Q 19 6 19 8 V 16 Q 19 18 17 18 H 5 Q 3 18 3 16 Z" />
-                            </Grid>
-                            <Button Text="Edit project" HeightRequest="40" Style="{StaticResource PrimaryButton}" Clicked="OnEditProject" />
-                        </HorizontalStackLayout>
+                        <Button x:Name="EditProjectButton" Grid.Column="1" IsVisible="False" Margin="12,0,0,0"
+                                Text="Edit project" HeightRequest="40" Style="{StaticResource PrimaryButton}" Clicked="OnEditProject" />
                     </Grid>
                     <VerticalStackLayout x:Name="WorkspacePanel" IsVisible="False" Spacing="14">
                         <VerticalStackLayout x:Name="SettingsPanel" Spacing="12" IsVisible="False" />
