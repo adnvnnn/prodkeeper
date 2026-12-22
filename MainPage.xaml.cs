@@ -160,7 +160,6 @@ public partial class MainPage : ContentPage
         SetSectionContent(null);
         projectTab = "overview";
         section = destination;
-        Status.Text = "";
         _ = MainScroll.ScrollToAsync(0, 0, false);
         SectionTitle.Text = section switch
         {
@@ -346,7 +345,6 @@ public partial class MainPage : ContentPage
                     profile.ImportPrevious(directory, password.Text ?? "", preserveCurrent: true);
                     await Navigation.PopAsync();
                     Refresh();
-                    Status.Text = "Previous profile imported. An encrypted copy of the current profile is in the app data folder.";
                 }
                 catch (Exception error) { message.Text = error.Message; }
                 finally
@@ -357,7 +355,7 @@ public partial class MainPage : ContentPage
             };
             await Navigation.PushAsync(page);
         }
-        catch (Exception error) { Status.Text = error.Message; }
+        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
     }
 
     private async Task OpenAsync(Func<string, Task> action)
@@ -407,7 +405,7 @@ public partial class MainPage : ContentPage
         VaultRows.Children.Clear();
         profile.Dispose();
         Refresh();
-        ProjectName.Text = Repository.Text = VaultLabel.Text = VaultSecret.Text = Status.Text = "";
+        ProjectName.Text = Repository.Text = VaultLabel.Text = VaultSecret.Text = "";
     }
 
     private static JsonObject? Find(JsonObject document, string field, object? selected) =>
@@ -545,13 +543,8 @@ public partial class MainPage : ContentPage
     {
         try
         {
-            if (Window?.Handler?.PlatformView is not Microsoft.UI.Xaml.Window window)
-                return;
-            var picker = new Windows.Storage.Pickers.FolderPicker();
-            picker.FileTypeFilter.Add("*");
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(window));
-            if (await picker.PickSingleFolderAsync() is { } folder)
-                Repository.Text = folder.Path;
+            if (await PickFolderAsync() is { } folder)
+                Repository.Text = folder;
         }
         catch (Exception error) { ProjectEditMessage.Text = error.Message; }
     }
@@ -623,7 +616,6 @@ public partial class MainPage : ContentPage
             {
                 RenderVault();
             }
-            Status.Text = "";
         }
         catch (Exception error)
         {
@@ -650,7 +642,6 @@ public partial class MainPage : ContentPage
                 RemoveDatabaseConfigurations(choice.Id);
             CloseDialog();
             RenderVault();
-            Status.Text = "";
         }
         catch (Exception error) { VaultEditMessage.Text = error.Message; }
     }
@@ -758,22 +749,30 @@ public partial class MainPage : ContentPage
                 ShowProjectTab(projectTab);
             SyncAlerts();
         }
-        catch (Exception error) { Status.Text = error.Message; }
+        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+    }
+
+    private async Task<string?> PickFolderAsync()
+    {
+        if (Window?.Handler?.PlatformView is not Microsoft.UI.Xaml.Window window)
+            return null;
+        var picker = new Windows.Storage.Pickers.FolderPicker();
+        picker.FileTypeFilter.Add("*");
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(window));
+        return (await picker.PickSingleFolderAsync())?.Path;
     }
 
     private async void OnExport(object? sender, EventArgs e)
     {
-        var path = await DisplayPromptAsync("Export encrypted backup", "Enter the full destination path for the .pkbak file.");
-        if (string.IsNullOrWhiteSpace(path))
-            return;
         try
         {
-            if (!Path.IsPathFullyQualified(path) || !Path.GetExtension(path).Equals(".pkbak", StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException("Enter a full path ending in .pkbak.");
+            var folder = await PickFolderAsync();
+            if (string.IsNullOrWhiteSpace(folder))
+                return;
+            var path = Path.Combine(folder, $"ProdKeeper-{DateTime.Now:yyyyMMdd-HHmmss}.pkbak");
             profile.Export(path);
-            Status.Text = "Encrypted backup exported.";
         }
-        catch (Exception error) { Status.Text = error.Message; }
+        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
     }
 
     private async void OnPasswordSettings(object? sender, EventArgs e)

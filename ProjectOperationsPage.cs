@@ -210,7 +210,8 @@ public sealed class ProjectOperationsPage : WorkspaceView
             var group = new VerticalStackLayout
             {
                 Spacing = 5, Margin = new Thickness(0, 0, 0, 12), MinimumWidthRequest = 205,
-                Children = { new Label { Text = Labels[field] }, input }
+                Children = { new Label { Text = Labels[field] },
+                    field is "source" or "destDir" or "cwd" ? FolderInput((Entry)input) : input }
             };
             FlexLayout.SetBasis(group, new FlexBasis(input is Editor ? 1f : .49f, true));
             form.Children.Add(group);
@@ -218,6 +219,34 @@ public sealed class ProjectOperationsPage : WorkspaceView
             if (field == "dbId" && Current.Fields.Contains("envSpec"))
                 AddDatabaseVariable(settings, (Picker)input);
         }
+    }
+
+    private View FolderInput(Entry path)
+    {
+        var row = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitionCollection(
+                new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)),
+            ColumnSpacing = 8
+        };
+        var browse = new Button { Text = "Browse..." };
+        browse.Clicked += async (_, _) =>
+        {
+            try
+            {
+                if (Host.Window?.Handler?.PlatformView is not Microsoft.UI.Xaml.Window window)
+                    return;
+                var picker = new Windows.Storage.Pickers.FolderPicker();
+                picker.FileTypeFilter.Add("*");
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(window));
+                if (await picker.PickSingleFolderAsync() is { } folder)
+                    path.Text = folder.Path;
+            }
+            catch (Exception error) { ShowError(error); }
+        };
+        row.Add(path);
+        row.Add(browse, 1);
+        return row;
     }
 
     private void AddDatabaseVariable(JsonObject settings, Picker database)

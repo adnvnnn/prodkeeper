@@ -40,7 +40,7 @@ public partial class MainPage
                             buttons[i].Style = Get(values[i] == value ? "PrimaryButton" : "StandardButton");
                         afterSave?.Invoke();
                     }
-                    catch (Exception error) { Status.Text = error.Message; }
+                    catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
                 }, value == current ? "PrimaryButton" : "StandardButton"));
             }
             return Actions(buttons.ToArray());
@@ -60,7 +60,7 @@ public partial class MainPage
                 ApplyTheme(item.Item1);
                 RenderSettings();
             }
-            catch (Exception error) { Status.Text = error.Message; }
+            catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
         }, theme == item.Item1 ? "PrimaryButton" : null)).ToArray();
         AddSection("Appearance", Actions(appearance));
         AddSection("Security and master password",
@@ -91,7 +91,7 @@ public partial class MainPage
                 profile.SaveProjects(data);
                 SyncAlerts();
             }
-            catch (Exception error) { Status.Text = error.Message; }
+            catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
         };
         AddSection("Notifications",
             Caption("Show a Windows notification when a new critical alert appears, such as a failed deploy, a failed backup or an unhealthy site. The tray icon always shows the current status."),
@@ -158,7 +158,7 @@ public partial class MainPage
                 profile.SaveProjects(latest);
                 RenderHistory();
             }
-            catch (Exception error) { Status.Text = error.Message; }
+            catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
         }, "DangerButton");
         kind.WidthRequest = 160;
         project.WidthRequest = 184;
@@ -323,7 +323,7 @@ public partial class MainPage
                         if (current == revision)
                             value.Text = mask;
                     }
-                    catch (Exception error) { Status.Text = error.Message; }
+                    catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
                 }, "NavButton");
                 ToolTipProperties.SetText(reveal, "Show or hide secret");
                 row.Add(reveal, 2);
@@ -334,7 +334,7 @@ public partial class MainPage
                         if (profile.IsUnlocked && ReadVaultSecret(id) is { } secret)
                             await Clipboard.Default.SetTextAsync(secret);
                     }
-                    catch (Exception error) { Status.Text = error.Message; }
+                    catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
                 }, "NavButton");
                 ToolTipProperties.SetText(copy, "Copy secret");
                 row.Add(copy, 3);

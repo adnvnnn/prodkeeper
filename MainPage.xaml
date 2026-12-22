@@ -147,7 +147,6 @@
                         </VerticalStackLayout>
                     </VerticalStackLayout>
 
-                    <Label x:Name="Status" />
                 </VerticalStackLayout>
             </ScrollView>
         </Grid>

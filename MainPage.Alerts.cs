@@ -137,7 +137,7 @@ public partial class MainPage
             SyncAlerts();
             OnAlertsClicked(null, EventArgs.Empty);
         }
-        catch (Exception error) { Status.Text = error.Message; }
+        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
     }
 
     private void RestoreAlert(AlertItem alert)
@@ -154,7 +154,7 @@ public partial class MainPage
             SyncAlerts();
             OnAlertsClicked(null, EventArgs.Empty);
         }
-        catch (Exception error) { Status.Text = error.Message; }
+        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
     }
 
     private void UpdateAlertsButton()

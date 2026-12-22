@@ -31,7 +31,7 @@ public partial class MainPage
                 else
                     Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(16), Next);
             }
-            catch (Exception error) { Status.Text = error.Message; }
+            catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
         }
         Next();
     }
@@ -131,7 +131,7 @@ public partial class MainPage
         catch (Exception error)
         {
             if (!request.IsCancellationRequested && profile.IsUnlocked)
-                Status.Text = error.Message;
+                System.Diagnostics.Debug.WriteLine(error);
         }
         finally
         {

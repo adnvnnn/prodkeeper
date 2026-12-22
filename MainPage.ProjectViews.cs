@@ -205,7 +205,7 @@ public partial class MainPage
                 case "Edit project": ShowProjectEditor(); break;
                 case "Open folder":
                     try { await Microsoft.Maui.ApplicationModel.Launcher.Default.OpenAsync(new Uri(repo)); }
-                    catch (Exception error) { Status.Text = error.Message; }
+                    catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
                     break;
             }
         }, "NavButton");
@@ -232,7 +232,6 @@ public partial class MainPage
         CancelPendingView();
         projectTab = destination;
         Remember(new Visit("Project", project.Id, destination, operationKind, selectedConfig, ListMode: taskList));
-        Status.Text = "";
         ProjectEditor.IsVisible = false;
         VaultEditor.IsVisible = false;
         TaskPanel.IsVisible = destination == "tasks";
@@ -281,7 +280,6 @@ public partial class MainPage
         if (project[kind] is not JsonObject command || string.IsNullOrWhiteSpace(Field(command, "command")))
         {
             ShowProjectTab("settings", kind);
-            Status.Text = $"Set the {label.ToLowerInvariant()} command first.";
             return;
         }
 
@@ -294,7 +292,7 @@ public partial class MainPage
             ShowDialog(title, console);
             await console.RunOperationAsync();
         }
-        catch (Exception error) { Status.Text = error.Message; }
+        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
         finally
         {
             runningCommands.Remove(key);
@@ -625,7 +623,7 @@ public partial class MainPage
             if (TaskPanel.IsVisible)
                 RenderTasks();
         }
-        catch (Exception error) { Status.Text = error.Message; }
+        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
     }
 
     private static BoxView PriorityDot(int priority)

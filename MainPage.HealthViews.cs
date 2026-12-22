@@ -57,7 +57,7 @@ public partial class MainPage
             {
                 check.IsEnabled = false;
                 try { await CheckWebsite(id, endpoint); }
-                catch (Exception error) { Status.Text = error.Message; }
+                catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
                 finally { check.IsEnabled = true; }
             };
             var actions = new List<View> { check };
@@ -66,7 +66,7 @@ public partial class MainPage
                 actions.Add(ActionButton("Open site", async () =>
                 {
                     try { await Launcher.Default.OpenAsync(address); }
-                    catch (Exception error) { Status.Text = error.Message; }
+                    catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
                 }));
             return Section(name, Caption(target), metrics, track, Actions(actions.ToArray()));
         }).ToArray());

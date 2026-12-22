@@ -189,10 +189,7 @@ public partial class MainPage
         var owners = Choices(document, "projects", "name");
         var owner = owners.Find(item => item.Id == projectId) ?? owners.FirstOrDefault();
         if (owner is null)
-        {
-            Status.Text = "Create a project first.";
             return;
-        }
         var source = Find(document, "projects", owner)!;
         var task = Records(source, "tasks").FirstOrDefault(item => Field(item, "id") == taskId);
         if (taskId is not null && task is null)

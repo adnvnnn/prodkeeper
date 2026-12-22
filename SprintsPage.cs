@@ -9,7 +9,6 @@ public sealed class SprintsPage : WorkspaceView
     private readonly EncryptedProfile profile;
     private readonly string projectId;
     private readonly Label summary = new();
-    private readonly Label status = new();
 
     private readonly Button startSprint = new() { Text = "Start sprint" };
     private readonly Button closeSprint = new() { Text = "Close sprint" };
@@ -24,7 +23,7 @@ public sealed class SprintsPage : WorkspaceView
         closeSprint.Clicked += Close;
         Content = WorkspaceStyle.Stack(
             WorkspaceStyle.Toolbar(currentSprint, new HorizontalStackLayout { Children = { startSprint, closeSprint } }),
-            WorkspaceStyle.Section("Sprint history", summary, status));
+            WorkspaceStyle.Section("Sprint history", summary));
         Refresh();
     }
 
@@ -64,10 +63,7 @@ public sealed class SprintsPage : WorkspaceView
     private async void Start(object? sender, EventArgs e)
     {
         if (Active(Project(profile.ReadProjects())) is not null)
-        {
-            status.Text = "Close the active sprint first.";
             return;
-        }
         var name = await Host.DisplayPromptAsync("Start sprint", "Sprint name");
         if (string.IsNullOrWhiteSpace(name))
             return;
@@ -76,10 +72,7 @@ public sealed class SprintsPage : WorkspaceView
             return;
         var weeks = await Host.DisplayPromptAsync("Sprint duration", "Number of weeks", keyboard: Keyboard.Numeric, initialValue: "2");
         if (!int.TryParse(weeks, out var duration) || duration is < 1 or > 12)
-        {
-            status.Text = "Enter a duration from 1 to 12 weeks.";
             return;
-        }
 
         try
         {
@@ -113,19 +106,15 @@ public sealed class SprintsPage : WorkspaceView
             profile.SaveProjects(data);
             Refresh();
             (Host as MainPage)?.SyncAlerts();
-            status.Text = "";
         }
-        catch (Exception error) { status.Text = error.Message; }
+        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
     }
 
     private async void Close(object? sender, EventArgs e)
     {
         var active = Active(Project(profile.ReadProjects()));
         if (active is null)
-        {
-            status.Text = "There is no active sprint.";
             return;
-        }
 
         var well = await Host.DisplayPromptAsync("Sprint retrospective", "What went well?");
         if (well is null)
@@ -166,8 +155,7 @@ public sealed class SprintsPage : WorkspaceView
             profile.SaveProjects(data);
             Refresh();
             (Host as MainPage)?.SyncAlerts();
-            status.Text = "";
         }
-        catch (Exception error) { status.Text = error.Message; }
+        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
     }
 }

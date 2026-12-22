@@ -18,7 +18,6 @@ public sealed class FeatureFlagsPage : WorkspaceView
     private readonly Entry percent = new() { Placeholder = "Rollout percentage", Keyboard = Keyboard.Numeric };
     private readonly Entry variants = new() { Placeholder = "Variants (control:50,new:50)" };
     private readonly Entry path = new() { Placeholder = "config/flags.{env}.json" };
-    private readonly Label status = new();
 
     public FeatureFlagsPage(ContentPage host, EncryptedProfile profile, string projectId) : base(host)
     {
@@ -61,8 +60,7 @@ public sealed class FeatureFlagsPage : WorkspaceView
                 {
                     var saved = path.Text;
                     Edit("JSON output", export, () => path.Text = saved);
-                }))),
-            status);
+                }))));
     }
 
     private static Button Button(string label, EventHandler handler)
@@ -139,7 +137,6 @@ public sealed class FeatureFlagsPage : WorkspaceView
             profile.SaveProjects(data);
             RefreshFlags(ProjectOperations.Text(flag, "id"));
             FinishEdit();
-            status.Text = "";
         }
         catch (Exception error) { ShowError(error); }
     }
@@ -160,7 +157,7 @@ public sealed class FeatureFlagsPage : WorkspaceView
             profile.SaveProjects(data);
             RefreshFlags();
         }
-        catch (Exception error) { status.Text = error.Message; }
+        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
     }
 
     private async void Write(object? sender, EventArgs e)
@@ -177,7 +174,6 @@ public sealed class FeatureFlagsPage : WorkspaceView
             Project(data)["flagsFile"] = pattern;
             profile.SaveProjects(data);
             FinishEdit();
-            status.Text = $"Wrote {files.Count} file(s).";
         }
         catch (Exception error) { ShowError(error); }
     }
