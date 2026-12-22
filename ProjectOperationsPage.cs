@@ -29,7 +29,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         ["method"] = "HTTP method", ["headers"] = "Request headers", ["expect"] = "Expected HTTP status",
         ["keyword"] = "Required response text", ["command"] = "Command", ["shell"] = "Shell (cmd or powershell)",
         ["cwd"] = "Working directory (defaults to repository)", ["envSpec"] = "Environment variables",
-        ["dbId"] = "Database vault entry ID", ["type"] = "Backup type (folder, command, or database)",
+        ["dbId"] = "Database from Vault", ["type"] = "Backup type (folder, command, or database)",
         ["source"] = "Source directory", ["destDir"] = "Destination directory", ["exclude"] = "Excluded patterns",
         ["restoreFile"] = "Backup file (.bak)", ["backupId"] = "Pre-update backup", ["keep"] = "Copies to keep (0 keeps all)", ["branch"] = "Required Git branch",
         ["strategy"] = "Strategy (direct, rolling, or canary)", ["envId"] = "Environment",

@@ -9,6 +9,15 @@
         <ResourceDictionary>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#EAEAEA" />
+                    <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#222222" />
+                    <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#222222" />
+                    <SolidColorBrush x:Key="ToggleSwitchStrokeOnPointerOver" Color="#D4D4D4" />
+                    <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#222222" />
+                    <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver" Color="#222222" />
+                    <SolidColorBrush x:Key="ToggleSwitchStrokeOnPressed" Color="#B9B9B9" />
+                    <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#222222" />
+                    <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed" Color="#222222" />
                     <SolidColorBrush x:Key="TextControlBorderBrush" Color="#5A5A60" />
                     <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#707076" />
                     <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#919197" />
@@ -25,6 +34,15 @@
                     <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="#5A5A5A" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#262626" />
+                    <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="ToggleSwitchStrokeOnPointerOver" Color="#404040" />
+                    <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="ToggleSwitchStrokeOnPressed" Color="#595959" />
+                    <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed" Color="#FFFFFF" />
                     <SolidColorBrush x:Key="TextControlBorderBrush" Color="#C1C1C7" />
                     <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#ABABB1" />
                     <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#85858B" />

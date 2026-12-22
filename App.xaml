@@ -3,6 +3,12 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="ProdKeeper.App">
     <Application.Resources>
+        <Style TargetType="Switch">
+            <Setter Property="OnColor" Value="{AppThemeBinding Light=#262626, Dark=#EAEAEA}" />
+        </Style>
+        <Style TargetType="CheckBox">
+            <Setter Property="Color" Value="{AppThemeBinding Light=#262626, Dark=#EAEAEA}" />
+        </Style>
         <Style TargetType="ScrollView">
             <Setter Property="VerticalScrollBarVisibility" Value="Never" />
             <Setter Property="HorizontalScrollBarVisibility" Value="Never" />

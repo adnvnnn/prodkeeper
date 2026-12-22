@@ -132,7 +132,11 @@
                                     <Grid x:Name="VaultSecretRow">
                                         <Entry x:Name="VaultSecret" Placeholder="Secret" IsPassword="True" />
                                     </Grid>
-                                    <Entry x:Name="VaultVariable" Placeholder="Variable name in commands" />
+                                    <VerticalStackLayout x:Name="VaultVariableRow" IsVisible="False" Spacing="4">
+                                        <Label Text="Environment variable for commands (optional)" FontSize="13" />
+                                        <Entry x:Name="VaultVariable" Placeholder="ConnectionStrings__Default"
+                                               IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" />
+                                    </VerticalStackLayout>
                                     <Label x:Name="VaultEditMessage" />
                                     <FlexLayout Wrap="Wrap">
                                         <Button x:Name="VaultDeleteButton" Text="Delete" Margin="0,0,8,4" Style="{StaticResource DangerButton}" Clicked="OnDeleteVault" />

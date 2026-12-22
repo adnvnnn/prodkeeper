@@ -476,7 +476,24 @@ public sealed class ProjectOperations
         foreach (var pair in environment)
             options.Environment[pair.Key] = pair.Value;
 
-        return await RunProcessAsync(options, environment.Values, output, token);
+        return await RunProcessAsync(options, CommandSecrets(environment.Values), output, token);
+    }
+
+    private static IEnumerable<string> CommandSecrets(IEnumerable<string> values)
+    {
+        foreach (var value in values)
+        {
+            yield return value;
+            // Tools sometimes print just the password from a connection string.
+            if (!value.Contains('='))
+                continue;
+            var connection = new DbConnectionStringBuilder();
+            try { connection.ConnectionString = value; }
+            catch (ArgumentException) { continue; } // Ordinary environment value.
+            foreach (var key in new[] { "Password", "Pwd" })
+                if (connection.TryGetValue(key, out var password) && password is string { Length: > 0 } secret)
+                    yield return secret;
+        }
     }
 
     private static async Task<int> RunProcessAsync(ProcessStartInfo options, IEnumerable<string> secrets,
@@ -591,10 +608,19 @@ public sealed class ProjectOperations
         if (database.Length != 0)
         {
             var entry = DatabaseEntry(settings, vault, projectId);
-            var name = Text(entry, "envName", "ConnectionStrings__Default");
-            environment[name.Length == 0 ? "ConnectionStrings__Default" : name] = Text(entry, "secret");
+            var name = Text(entry, "envName");
+            if (name.Length == 0)
+                name = "ConnectionStrings__Default";
+            ValidateDatabaseVariable(name);
+            environment[name] = Text(entry, "secret");
         }
         return environment;
+    }
+
+    internal static void ValidateDatabaseVariable(string name)
+    {
+        if (!Regex.IsMatch(name, @"\A[A-Za-z_][A-Za-z0-9_]*\z"))
+            throw new InvalidOperationException("Use letters, digits and underscores for the variable name. Do not start with a digit.");
     }
 
     private static string? FindSecret(JsonObject vault, string projectId, string label) =>
