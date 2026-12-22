@@ -601,7 +601,8 @@ public partial class MainPage : ContentPage
                 if (ParentProject.SelectedItem is not Choice parent)
                     throw new InvalidOperationException("Select a parent or choose top level.");
                 new ProjectHierarchy(Records(document, "projects")).SetParent(item, parent.Id);
-                collapsedProjects.Remove(parent.Id);
+                if (parent.Id.Length > 0)
+                    expandedProjects.Add(parent.Id);
             }
             save(document);
             var choices = Choices(document, field, label);

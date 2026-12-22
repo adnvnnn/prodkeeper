@@ -35,7 +35,7 @@ public partial class MainPage
         return button;
     }
 
-    private readonly HashSet<string> collapsedProjects = [];
+    private readonly HashSet<string> expandedProjects = [];
 
     private void RefreshProjectCards()
     {
@@ -68,7 +68,7 @@ public partial class MainPage
                 var id = Field(project, "id");
                 var name = Field(project, "name");
                 var children = tree.ChildCount(id);
-                var collapsed = children > 0 && collapsedProjects.Contains(id);
+                var collapsed = children > 0 && !expandedProjects.Contains(id);
                 hiddenBelow = collapsed ? depth : int.MaxValue;
                 var indent = Math.Min(depth, 6) * 20;
                 var row = new Grid();
@@ -95,8 +95,8 @@ public partial class MainPage
                 {
                     var toggle = ActionButton(collapsed ? "\uE76C" : "\uE70D", () =>
                     {
-                        if (!collapsedProjects.Remove(id))
-                            collapsedProjects.Add(id);
+                        if (!expandedProjects.Add(id))
+                            expandedProjects.Remove(id);
                         RefreshProjectCards();
                     }, "NavButton");
                     toggle.StyleId = "PlainIcon";
