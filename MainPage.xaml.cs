@@ -48,6 +48,7 @@ public partial class MainPage : ContentPage
         MainScroll.IsVisible = unlocked;
         WorkspaceShell.IsVisible = WorkspacePanel.IsVisible = unlocked;
         TopBar.IsVisible = unlocked;
+        AlertMenuLayer.IsVisible = false;
         if (!unlocked)
         {
             visits.Clear();
@@ -268,9 +269,9 @@ public partial class MainPage : ContentPage
                     return;
                 LoginStatus.Text = result switch
                 {
-                    EncryptedProfile.UnlockResult.RateLimited => "Too many attempts. Please wait before trying again.",
-                    EncryptedProfile.UnlockResult.DamagedData => "Password verified, but the vault or project data failed verification. Check your backup.",
-                    _ => "Could not verify the master password. Check Caps Lock and the keyboard language. The profile may also be damaged."
+                    EncryptedProfile.UnlockResult.RateLimited => "Too many attempts. Wait and try again.",
+                    EncryptedProfile.UnlockResult.DamagedData => "Data is damaged. Try a backup.",
+                    _ => "Wrong password. Check Caps Lock and try again."
                 };
                 LoginStatus.IsVisible = true;
             }
@@ -279,7 +280,7 @@ public partial class MainPage : ContentPage
             else
             {
                 if (password != ConfirmPassword.Text)
-                    throw new ArgumentException("The master passwords must match.");
+                    throw new ArgumentException("Passwords do not match.");
                 await Task.Run(() => profile.Create(password));
             }
         });
@@ -375,7 +376,8 @@ public partial class MainPage : ContentPage
         }
         catch (Exception error)
         {
-            LoginStatus.Text = error.Message;
+            System.Diagnostics.Debug.WriteLine(error);
+            LoginStatus.Text = error is ArgumentException ? error.Message : "Could not open the profile.";
             LoginStatus.IsVisible = true;
         }
         finally

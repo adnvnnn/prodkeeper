@@ -133,9 +133,8 @@ public partial class MainPage
             var keys = ReadDismissedAlerts(document);
             keys.Add(AlertKey(alert));
             SaveDismissedAlerts(document, keys);
-            CloseDialog();
             SyncAlerts();
-            OnAlertsClicked(null, EventArgs.Empty);
+            RefreshAlertMenu();
         }
         catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
     }
@@ -150,9 +149,8 @@ public partial class MainPage
             var keys = ReadDismissedAlerts(document);
             keys.Remove(AlertKey(alert));
             SaveDismissedAlerts(document, keys);
-            CloseDialog();
             SyncAlerts();
-            OnAlertsClicked(null, EventArgs.Empty);
+            RefreshAlertMenu();
         }
         catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
     }
@@ -180,22 +178,46 @@ public partial class MainPage
     {
         if (!profile.IsUnlocked)
             return;
+        if (AlertMenuLayer.IsVisible)
+        {
+            CloseAlertMenu();
+            return;
+        }
         SyncAlerts(force: true);
-        var rows = new List<View>();
-        if (currentAlerts.Count == 0)
-            rows.Add(Caption("Nothing needs attention."));
+        if (currentAlerts.Count == 0 && dismissedAlerts.Count == 0)
+            return;
+        RefreshAlertMenu(sync: false);
+    }
+
+    private void OnAlertMenuDismiss(object? sender, TappedEventArgs e) => CloseAlertMenu();
+
+    private void CloseAlertMenu() => AlertMenuLayer.IsVisible = false;
+
+    private void RefreshAlertMenu(bool sync = true)
+    {
+        if (!profile.IsUnlocked)
+            return;
+        if (sync)
+            SyncAlerts(force: true);
+        AlertMenuBody.Children.Clear();
         foreach (var alert in currentAlerts)
-            rows.Add(AlertRow(alert, dismissed: false));
+            AlertMenuBody.Children.Add(AlertRow(alert, dismissed: false));
         if (dismissedAlerts.Count > 0)
         {
-            rows.Add(Divider());
+            if (AlertMenuBody.Children.Count > 0)
+                AlertMenuBody.Children.Add(Divider());
             var heading = Caption("Dismissed");
             heading.FontAttributes = FontAttributes.Bold;
-            rows.Add(heading);
+            AlertMenuBody.Children.Add(heading);
             foreach (var alert in dismissedAlerts)
-                rows.Add(AlertRow(alert, dismissed: true));
+                AlertMenuBody.Children.Add(AlertRow(alert, dismissed: true));
         }
-        ShowDialog("Alerts", rows.ToArray());
+        if (AlertMenuBody.Children.Count == 0)
+        {
+            CloseAlertMenu();
+            return;
+        }
+        AlertMenuLayer.IsVisible = true;
     }
 
     private View AlertRow(AlertItem item, bool dismissed)
@@ -237,7 +259,7 @@ public partial class MainPage
 
     private void OpenAlert(AlertItem alert)
     {
-        CloseDialog();
+        CloseAlertMenu();
         if (alert.ProjectId.Length > 0 && Projects.ItemsSource is List<Choice> choices &&
             choices.Find(choice => choice.Id == alert.ProjectId) is { } choice)
         {

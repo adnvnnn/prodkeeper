@@ -128,8 +128,8 @@
                                 <Entry x:Name="VaultLabel" Placeholder="Label" />
                                 <Picker x:Name="VaultKind" Title="Entry type" />
                                 <Picker x:Name="VaultOwner" Title="Belongs to" />
-                                <Entry x:Name="VaultUser" Placeholder="Username" />
                                 <Entry x:Name="VaultUrl" Placeholder="URL / host" />
+                                <Entry x:Name="VaultUser" Placeholder="Username" />
                                 <Grid x:Name="VaultSecretRow">
                                     <Entry x:Name="VaultSecret" Placeholder="Secret" IsPassword="True" />
                                 </Grid>
@@ -178,6 +178,22 @@
                         <VerticalStackLayout x:Name="DialogBody" Spacing="12" />
                     </ScrollView>
                 </Grid>
+            </Border>
+        </Grid>
+        <Grid x:Name="AlertMenuLayer" Grid.RowSpan="2" IsVisible="False">
+            <BoxView Color="Transparent">
+                <BoxView.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnAlertMenuDismiss" />
+                </BoxView.GestureRecognizers>
+            </BoxView>
+            <Border x:Name="AlertMenu" HorizontalOptions="End" VerticalOptions="Start" Margin="0,54,66,0"
+                    WidthRequest="360" MaximumHeightRequest="420" Style="{StaticResource Surface}" Padding="14,10">
+                <Border.Shadow>
+                    <Shadow Brush="Black" Offset="0,8" Radius="24" Opacity="0.18" />
+                </Border.Shadow>
+                <ScrollView>
+                    <VerticalStackLayout x:Name="AlertMenuBody" Spacing="4" />
+                </ScrollView>
             </Border>
         </Grid>
         <ProgressBar x:Name="LoadingBar" Grid.Row="1" VerticalOptions="Start" HeightRequest="4"
