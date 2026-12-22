@@ -46,9 +46,9 @@ public sealed class ProjectOperations
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         var clock = Stopwatch.StartNew();
-        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-        var status = (int)response.StatusCode;
         var expected = Text(endpoint, "expect");
+        using var response = await SendCheckAsync(request, expected, timeout.Token);
+        var status = (int)response.StatusCode;
         var ok = expected.Length == 0 ? response.IsSuccessStatusCode : int.TryParse(expected, out var code) && status == code;
         var keyword = Text(endpoint, "keyword");
         if (keyword.Length != 0)
@@ -59,6 +59,37 @@ public sealed class ProjectOperations
             ok &= Encoding.UTF8.GetString(buffer, 0, count).Contains(keyword, StringComparison.Ordinal);
         }
         return new(ok, status, clock.ElapsedMilliseconds);
+    }
+
+    private static async Task<HttpResponseMessage> SendCheckAsync(HttpRequestMessage request, string expected, CancellationToken token)
+    {
+        var address = request.RequestUri!;
+        var includeHeaders = true;
+        for (var hop = 0; ; hop++)
+        {
+            using var current = new HttpRequestMessage(request.Method, address);
+            if (includeHeaders)
+                foreach (var header in request.Headers)
+                    current.Headers.TryAddWithoutValidation(header.Key, header.Value);
+
+            var response = await Http.SendAsync(current, HttpCompletionOption.ResponseHeadersRead, token);
+            var status = (int)response.StatusCode;
+            if (status is not (301 or 302 or 303 or 307 or 308) ||
+                request.Method.Method is not ("GET" or "HEAD") ||
+                (int.TryParse(expected, out var code) && code == status) ||
+                response.Headers.Location is not Uri location)
+                return response;
+
+            response.Dispose();
+            if (hop >= 5)
+                throw new HttpRequestException("Health check exceeded five redirects.");
+            var next = new Uri(address, location);
+            if (next.Scheme is not ("http" or "https") || next.UserInfo.Length != 0 ||
+                (address.Scheme == "https" && next.Scheme == "http"))
+                throw new HttpRequestException("Unsafe health check redirect.");
+            includeHeaders &= address.Scheme == next.Scheme && address.Authority == next.Authority;
+            address = next;
+        }
     }
 
     public static async Task<JobResult> RunAsync(string kind, JsonObject project, JsonObject settings, JsonObject vault,

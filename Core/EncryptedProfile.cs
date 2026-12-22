@@ -51,25 +51,29 @@ public sealed class EncryptedProfile(string path) : IDisposable
         }
     }
 
-    public void Unlock(string password)
+    public enum UnlockResult { Success, CheckFailed, DamagedData, RateLimited }
+
+    public UnlockResult Unlock(string password)
     {
         if (DateTimeOffset.UtcNow < blockedUntil)
-            throw new InvalidOperationException("Too many failed attempts. Wait before trying again.");
+            return UnlockResult.RateLimited;
 
         var profile = RequireObject(JsonNode.Parse(File.ReadAllText(path)), "profile");
+        var verified = false;
         try
         {
-            SetUnlocked(profile, Validate(profile, password));
+            SetUnlocked(profile, Validate(profile, password, out verified));
         }
         catch (AuthenticationTagMismatchException)
         {
             failures++;
             if (failures >= 5)
                 blockedUntil = DateTimeOffset.UtcNow.AddSeconds(Math.Min(30 * (failures - 4), 600));
-            throw new InvalidOperationException("The password is incorrect or the profile has been damaged.");
+            return verified ? UnlockResult.DamagedData : UnlockResult.CheckFailed;
         }
 
         failures = 0;
+        return UnlockResult.Success;
     }
 
     public void Import(Stream input, string password)
@@ -175,6 +179,18 @@ public sealed class EncryptedProfile(string path) : IDisposable
     }
 
     public JsonObject ReadProjects() => Read("data", new JsonObject { ["version"] = 2, ["projects"] = new JsonArray() });
+
+    internal async Task<JsonObject> ReadProjectsAsync(CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var currentKey = key ?? throw new InvalidOperationException("Unlock the profile first.");
+        if (bundle!["data"] is not JsonObject envelope)
+            return ReadProjects();
+
+        // Saves replace the bundle. Capture the current envelope and cipher before leaving the UI thread.
+        using var cipher = new AesGcm(currentKey, 16);
+        return await Task.Run(() => Open(cipher, envelope), cancellation).ConfigureAwait(false);
+    }
     public JsonObject ReadVault() => Read("vault", new JsonObject { ["entries"] = new JsonArray() });
     public void SaveProjects(JsonObject data) => Save("data", data);
     public void SaveVault(JsonObject vault) => Save("vault", vault);
@@ -230,8 +246,11 @@ public sealed class EncryptedProfile(string path) : IDisposable
         }
     }
 
-    private static byte[] Validate(JsonObject profile, string password)
+    private static byte[] Validate(JsonObject profile, string password) => Validate(profile, password, out _);
+
+    private static byte[] Validate(JsonObject profile, string password, out bool verified)
     {
+        verified = false;
         if ((string?)profile["kind"] != "prodkeeper-backup" || (int?)profile["v"] != 2)
             throw new InvalidDataException("Choose a ProdKeeper version 2 encrypted backup.");
         var security = RequireObject(profile["security"], "security metadata");
@@ -240,6 +259,7 @@ public sealed class EncryptedProfile(string path) : IDisposable
         {
             if ((bool?)Open(derived, RequireObject(security["check"], "password check"))["ok"] != true)
                 throw new InvalidDataException("Invalid password check.");
+            verified = true;
             _ = Open(derived, RequireObject(profile["vault"], "vault"));
             if (profile["data"] is { } data)
                 _ = Open(derived, RequireObject(data, "project data"));
@@ -282,11 +302,16 @@ public sealed class EncryptedProfile(string path) : IDisposable
 
     private static JsonObject Open(byte[] key, JsonObject value)
     {
+        using var cipher = new AesGcm(key, 16);
+        return Open(cipher, value);
+    }
+
+    private static JsonObject Open(AesGcm cipher, JsonObject value)
+    {
         if ((int?)value["v"] != 2)
             throw new InvalidDataException("Unsupported encrypted entry version.");
         var ciphertext = Decode(value, "ct");
         var plaintext = new byte[ciphertext.Length];
-        using var cipher = new AesGcm(key, 16);
         try
         {
             cipher.Decrypt(Decode(value, "iv"), ciphertext, Decode(value, "tag"), plaintext);

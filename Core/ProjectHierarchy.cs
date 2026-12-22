@@ -17,6 +17,7 @@ internal sealed class ProjectHierarchy
     private static string Id(JsonObject item) => (string)item["id"]!;
     public static string Parent(JsonObject item) => (string?)item["parentId"] ?? "";
     public IEnumerable<JsonObject> Roots => children[""];
+    public int ChildCount(string id) => children[id].Count();
 
     public bool CanParent(string id, string parent)
     {

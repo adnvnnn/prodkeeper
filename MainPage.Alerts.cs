@@ -30,6 +30,7 @@ public partial class MainPage
 
     internal void Shutdown()
     {
+        CancelPendingView();
         StopHealthTimer();
         ProjectOperationsPage.OperationCompleted -= OnOperationCompleted;
         toastToken?.Cancel();
@@ -160,18 +161,15 @@ public partial class MainPage
     {
         var count = currentAlerts.Count;
         var critical = currentAlerts.Any(alert => alert.Severity == "bad");
-        AlertsButton.Text = count == 0 ? "Alerts" : $"Alerts ({count})";
-        AlertsButton.Style = WorkspaceStyle.Get("NavButton");
+        AlertBadge.IsVisible = count > 0;
+        AlertCount.Text = count > 99 ? "99+" : count.ToString();
+        SemanticProperties.SetDescription(AlertsButton, count == 0 ? "Alerts" : $"{count} alerts");
         if (count == 0)
         {
-            AlertsButton.ClearValue(Button.TextColorProperty);
             ToolTipProperties.SetText(AlertsButton, "Alerts");
         }
         else
         {
-            AlertsButton.SetAppThemeColor(Button.TextColorProperty,
-                Color.FromArgb(critical ? "#181818" : "#505050"),
-                Color.FromArgb(critical ? "#FAFAFA" : "#C4C4C4"));
             ToolTipProperties.SetText(AlertsButton, critical
                 ? $"{count} alerts, {currentAlerts.Count(alert => alert.Severity == "bad")} critical"
                 : $"{count} warnings");
@@ -330,6 +328,8 @@ public partial class MainPage
             SyncAlerts();
             if (section == "Project" && projectTab == "status")
                 ShowProjectTab("status");
+            else if (section == "Project" && projectTab == "overview" && Projects.SelectedItem is Choice current)
+                SetSectionContent(ProjectDashboard(current.Id));
         }
         finally
         {

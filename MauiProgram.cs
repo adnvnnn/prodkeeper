@@ -50,6 +50,7 @@ public static class MauiProgram
 
     public static MauiApp CreateMauiApp()
     {
+        PickerHandler.Mapper.AppendToMapping(nameof(IPicker.Title), FieldFeedback.MapPickerTitle);
         ViewHandler.ViewMapper.AppendToMapping(nameof(IView.IsEnabled), ApplyCursor);
         ViewHandler.ViewMapper.AppendToMapping("PickerCursor", AttachPickerCursor);
         ViewHandler.ViewMapper.AppendToMapping("FieldFeedback", FieldFeedback.Attach);

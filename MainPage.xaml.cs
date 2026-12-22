@@ -15,9 +15,15 @@ public partial class MainPage : ContentPage
     {
         mouseNavigation = OnMouseNavigation;
         InitializeComponent();
-        HidePlaceholderOnFocus(Password);
-        HidePlaceholderOnFocus(ConfirmPassword);
+        ConfigureDialogFocus();
+        AddPasswordEye(PasswordRow, Password);
+        AddPasswordEye(ConfirmPasswordRow, ConfirmPassword);
+        AddPasswordEye(VaultSecretRow, VaultSecret);
+        foreach (var item in TopBar.Children.OfType<View>())
+            WorkspaceStyle.AlignToolbar(item);
+        WorkspaceStyle.AlignToolbar(ProjectsActions);
         this.profile = profile;
+        BuildNavigation();
         this.previousProfile = previousProfile;
         VaultKind.ItemsSource = new[] { "Server / SSH", "Database", "API key / token", "Environment variable", "Panel / website", "Other" };
         VaultKind.SelectedIndex = VaultKinds.Length - 1;
@@ -45,7 +51,6 @@ public partial class MainPage : ContentPage
         {
             visits.Clear();
             visitIndex = -1;
-            UpdateNavigation();
         }
         if (unlocked)
             ApplyTheme((string?)profile.ReadProjects()["settings"]?["theme"]);
@@ -56,7 +61,7 @@ public partial class MainPage : ContentPage
         LoginHint.Text = setup ? "Use at least 8 characters. Keep this password safe."
             : "Enter your previous master password to import your profile.";
         OpenButton.Text = previousFound ? "Unlock and import" : setup ? "Create password and sign in" : "Unlock";
-        ConfirmPassword.IsVisible = !profile.Exists && !previousFound;
+        ConfirmPasswordRow.IsVisible = !profile.Exists && !previousFound;
         ImportButton.IsVisible = BrowsePrevious.IsVisible = !profile.Exists;
         TaskPanel.IsVisible = false;
         Projects.ItemsSource = unlocked ? Choices(profile.ReadProjects(), "projects", "name") : null;
@@ -80,46 +85,37 @@ public partial class MainPage : ContentPage
         }
     }
 
-    private void OnBackToProjects(object? sender, EventArgs e) => ShowSection("Projects");
-
-    private void OnMenu(object? sender, EventArgs e)
+    private void BuildNavigation()
     {
-        if (!profile.IsUnlocked || DialogOverlay.IsVisible)
-            return;
-        ShowNavigationMenu();
-    }
-
-    private void ShowNavigationMenu()
-    {
-        var active = section == "Project" ? "Projects" : section;
-        var options = new VerticalStackLayout { Spacing = 4 };
         foreach (var destination in new[] { "Projects", "Tasks", "History", "Reports", "Vault", "Settings" })
         {
-            var selected = destination == active;
-            var option = ActionButton(selected ? $"✓  {destination}" : destination, () =>
+            var link = ActionButton(destination, () =>
             {
-                CloseDialog();
-                if (profile.IsUnlocked && destination != section)
-                    ShowSection(destination);
-            }, selected ? "SelectedTab" : "NavButton");
-            if (selected)
-                SemanticProperties.SetDescription(option, $"{destination}, current section");
-            options.Children.Add(option);
+                if (profile.IsUnlocked && !DialogOverlay.IsVisible)
+                    NavigateToSection(destination);
+            }, "NavButton");
+            link.Margin = new Thickness(0, 2, 8, 2);
+            FlexLayout.SetShrink(link, 0);
+            SectionLinks.Children.Add(link);
         }
-        ShowSizedDialog("Menu", 340, options);
     }
 
-    private sealed record Visit(string Section, string? ProjectId = null, string Tab = "tasks",
-        string? Operation = null, string? Config = null, int Category = 0, bool ListMode = false);
+    private void UpdateSectionLinks()
+    {
+        var active = section == "Project" ? "Projects" : section;
+        foreach (var link in SectionLinks.Children.OfType<Button>())
+        {
+            var selected = link.Text == active;
+            link.Style = WorkspaceStyle.Get(selected ? "SelectedTab" : "NavButton");
+            SemanticProperties.SetDescription(link, selected ? $"{active}, current section" : link.Text);
+        }
+    }
+
+    private sealed record Visit(string Section, string? ProjectId = null, string Tab = "overview",
+        string? Operation = null, string? Config = null, bool ListMode = false);
 
     private readonly List<Visit> visits = [];
     private int visitIndex = -1;
-
-    private void UpdateNavigation()
-    {
-        PreviousPage.IsEnabled = visitIndex > 0;
-        NextPage.IsEnabled = visitIndex + 1 < visits.Count;
-    }
 
     private void Remember(Visit visit)
     {
@@ -130,11 +126,8 @@ public partial class MainPage : ContentPage
         if (visits.Count > 100)
             visits.RemoveAt(0);
         visitIndex = visits.Count - 1;
-        UpdateNavigation();
     }
 
-    private void OnPreviousPage(object? sender, EventArgs e) => NavigateHistory(-1);
-    private void OnNextPage(object? sender, EventArgs e) => NavigateHistory(1);
 
     private void NavigateHistory(int direction)
     {
@@ -154,14 +147,17 @@ public partial class MainPage : ContentPage
         }
         visitIndex = index;
         ShowSection(visit.Section, visit);
-        UpdateNavigation();
     }
 
-    private void ShowSection(string destination, Visit? target = null)
+    private ReportsPage? reports;
+    private (long Revision, DateTime Day) reportKey;
+
+    private void ShowSection(string destination, Visit? target = null, JsonObject? data = null,
+        ActivityReport.Report? report = null)
     {
+        CancelPendingView();
         SetSectionContent(null);
-        projectTab = "tasks";
-        var changed = section != destination;
+        projectTab = "overview";
         section = destination;
         Status.Text = "";
         _ = MainScroll.ScrollToAsync(0, 0, false);
@@ -172,43 +168,48 @@ public partial class MainPage : ContentPage
             "Vault" => "Password vault",
             _ => section
         };
-        BackToProjects.IsVisible = section == "Project";
+        UpdateSectionLinks();
         ProjectSelector.IsVisible = section == "Projects";
         ProjectCards.IsVisible = section == "Projects";
         Projects.IsVisible = false;
         ProjectsActions.IsVisible = section == "Projects";
         ProjectEditor.IsVisible = false;
         ProjectActions.IsVisible = section == "Project";
-        TaskPanel.IsVisible = section is "Project" or "Tasks";
-        if (!TaskPanel.IsVisible) TaskOverview.Children.Clear();
-        if (section != "History") HistoryPanel.Children.Clear();
-        if (section != "Settings") SettingsPanel.Children.Clear();
+        DashboardBack.IsVisible = ProjectPath.IsVisible = false;
+        TaskPanel.IsVisible = section == "Tasks";
         if (section != "Vault") VaultRows.Children.Clear();
         if (section == "Project")
         {
-            RenderProjectDetails();
-            ShowProjectTab(target?.Tab ?? "tasks", target?.Operation, target?.Config);
+            data ??= profile.ReadProjects();
+            RenderProjectDetails(data);
+            ShowProjectTab(target?.Tab ?? "overview", target?.Operation, target?.Config, data);
         }
         if (section == "Reports")
-            SetSectionContent(new ReportsPage(this, profile));
+        {
+            var key = (profile.Revision, DateTime.Today);
+            if (reports is null || reportKey != key)
+            {
+                reports = new ReportsPage(this, profile, data, report);
+                reportKey = key;
+            }
+            SetSectionContent(reports);
+        }
         if (section == "Projects")
             ProjectsActions.IsVisible = Projects.ItemsSource?.Count > 0;
         if (section == "Tasks")
-            RenderTasks();
+            RenderTasks(data);
         HistoryPanel.IsVisible = section == "History";
         VaultPanel.IsVisible = section == "Vault" || section == "Project" && projectTab == "vault";
         SettingsPanel.IsVisible = section == "Settings";
         VaultEditor.IsVisible = false;
         if (section == "Vault")
-            RenderVault();
+            RenderVault(data);
         if (HistoryPanel.IsVisible)
-            RenderHistory();
+            RenderHistory(data);
         if (SettingsPanel.IsVisible)
-            RenderSettings(target?.Category ?? 0);
+            RenderSettings(data);
         if (section != "Project")
             Remember(target ?? new Visit(section));
-        if (changed)
-            WorkspaceStyle.Reveal(WorkspacePanel);
         if (profile.IsUnlocked)
             SyncAlerts();
     }
@@ -248,16 +249,9 @@ public partial class MainPage : ContentPage
         LoginPanel.WidthRequest = Math.Clamp(LockScreen.Width - 40, 0, 406);
     }
 
-    private static void HidePlaceholderOnFocus(Entry entry)
-    {
-        var placeholder = entry.Placeholder;
-        entry.Focused += (_, _) => entry.Placeholder = string.Empty;
-        entry.Unfocused += (_, _) => entry.Placeholder = placeholder;
-    }
-
     private void OnPasswordCompleted(object? sender, EventArgs e)
     {
-        if (ConfirmPassword.IsVisible)
+        if (ConfirmPasswordRow.IsVisible)
             ConfirmPassword.Focus();
         else
             OnOpenProfile(sender, e);
@@ -268,7 +262,18 @@ public partial class MainPage : ContentPage
         await OpenAsync(async password =>
         {
             if (profile.Exists)
-                await Task.Run(() => profile.Unlock(password));
+            {
+                var result = await Task.Run(() => profile.Unlock(password));
+                if (result == EncryptedProfile.UnlockResult.Success)
+                    return;
+                LoginStatus.Text = result switch
+                {
+                    EncryptedProfile.UnlockResult.RateLimited => "Too many attempts. Please wait before trying again.",
+                    EncryptedProfile.UnlockResult.DamagedData => "Password verified, but the vault or project data failed verification. Check your backup.",
+                    _ => "Could not verify the master password. Check Caps Lock and the keyboard language. The profile may also be damaged."
+                };
+                LoginStatus.IsVisible = true;
+            }
             else if (previousProfile is not null)
                 await Task.Run(() => profile.ImportPrevious(previousProfile, password));
             else
@@ -330,7 +335,7 @@ public partial class MainPage : ContentPage
             var page = new ContentPage
             {
                 Title = "Import previous profile",
-                Content = new VerticalStackLayout { Padding = 24, Spacing = 12, Children = { password, load, message } }
+                Content = new VerticalStackLayout { Padding = 24, Spacing = 12, Children = { PasswordField(password), load, message } }
             };
             load.Clicked += async (_, _) =>
             {
@@ -366,7 +371,8 @@ public partial class MainPage : ContentPage
             if (password.Length == 0)
                 throw new ArgumentException("Enter the master password.");
             await action(password);
-            Refresh();
+            if (profile.IsUnlocked)
+                Refresh();
         }
         catch (Exception error)
         {
@@ -375,6 +381,7 @@ public partial class MainPage : ContentPage
         }
         finally
         {
+            Password.IsPassword = ConfirmPassword.IsPassword = true;
             Password.Text = ConfirmPassword.Text = "";
             LoginPanel.IsEnabled = true;
         }
@@ -387,11 +394,12 @@ public partial class MainPage : ContentPage
         foreach (var command in runningCommands.Values)
             command.Console.Deactivate();
         SetSectionContent(null);
-        repositorySummary.Clear();
+        ++historyGeneration;
+        reports = null;
         TaskOverview.Children.Clear();
         editingProject = null;
         ParentProject.ItemsSource = null;
-        projectNavigation = null;
+
         ProjectActions.Content = null;
         HistoryPanel.Children.Clear();
         SettingsPanel.Children.Clear();
@@ -406,13 +414,6 @@ public partial class MainPage : ContentPage
             ? array.OfType<JsonObject>().FirstOrDefault(item => (string?)item["id"] == choice.Id)
             : null;
 
-    private void OnProjectSelected(object? sender, EventArgs e)
-    {
-        if (!profile.IsUnlocked)
-            return;
-        FillProjectFields(Find(profile.ReadProjects(), "projects", Projects.SelectedItem));
-    }
-
     private void FillProjectFields(JsonObject? item)
     {
         ProjectName.Text = (string?)item?["name"] ?? "";
@@ -420,10 +421,9 @@ public partial class MainPage : ContentPage
         Repository.Text = (string?)item?["repoPath"] ?? "";
     }
 
-    private void OnVaultSelected(object? sender, EventArgs e)
+    private void FillVaultFields(JsonObject? selected)
     {
         VaultLabel.Text = (VaultEntries.SelectedItem as Choice)?.Label ?? "";
-        var selected = profile.IsUnlocked ? Find(profile.ReadVault(), "entries", VaultEntries.SelectedItem) : null;
         var kind = Array.IndexOf(VaultKinds, (string?)selected?["kind"]);
         VaultKind.SelectedIndex = kind < 0 ? VaultKinds.Length - 1 : kind;
         VaultSecret.Text = "";
@@ -447,10 +447,12 @@ public partial class MainPage : ContentPage
 
     private void ShowProjectEditor() => OpenProjectEditor(Projects.SelectedItem as Choice, "");
 
-    private void OpenProjectEditor(Choice? target, string defaultParent)
+    private void OpenProjectEditor(Choice? target, string defaultParent) =>
+        LoadView("Project editor", data => BuildProjectEditor(target, defaultParent, data));
+
+    private void BuildProjectEditor(Choice? target, string defaultParent, JsonObject data)
     {
         editingProject = target;
-        var data = profile.ReadProjects();
         var item = Find(data, "projects", target);
         var tree = new ProjectHierarchy(Records(data, "projects"));
         var parents = Choices(data, "projects", "name")
@@ -469,17 +471,22 @@ public partial class MainPage : ContentPage
         ProjectName.Focus();
     }
 
-    private void ShowVaultEditor(string heading)
+    private void ShowVaultEditor(string heading) =>
+        LoadView("Vault editor", data => BuildVaultEditor(heading, data));
+
+    private void BuildVaultEditor(string heading, JsonObject data)
     {
-        OnVaultSelected(null, EventArgs.Empty);
-        if (VaultEntries.SelectedItem is null)
+        var current = VaultEntries.SelectedItem is null ? null : Find(profile.ReadVault(), "entries", VaultEntries.SelectedItem);
+        FillVaultFields(current);
+        if (current is null)
             VaultKind.SelectedIndex = 0;
-        var choices = Choices(profile.ReadProjects(), "projects", "name");
+        var choices = Choices(data, "projects", "name");
         choices.Insert(0, new Choice("", "Global"));
-        var current = Find(profile.ReadVault(), "entries", VaultEntries.SelectedItem);
         var owner = (string?)current?["projectId"] ?? (section == "Project" ? (Projects.SelectedItem as Choice)?.Id : "");
         VaultOwner.ItemsSource = choices;
         VaultOwner.SelectedItem = choices.Find(choice => choice.Id == owner) ?? choices[0];
+        VaultSecret.IsPassword = true;
+        VaultSecret.Text = (string?)current?["secret"] ?? "";
         VaultDeleteButton.IsVisible = current is not null;
         VaultPanel.Children.Remove(VaultEditor);
         VaultEditor.IsVisible = true;
@@ -488,7 +495,47 @@ public partial class MainPage : ContentPage
         VaultLabel.Focus();
     }
 
-    private void OnToggleVaultSecret(object? sender, EventArgs e) => VaultSecret.IsPassword = !VaultSecret.IsPassword;
+    private static Grid PasswordField(Entry entry)
+    {
+        var row = new Grid();
+        row.Add(entry);
+        AddPasswordEye(row, entry);
+        return row;
+    }
+
+    private static void AddPasswordEye(Grid row, Entry entry)
+    {
+        var eye = new Button
+        {
+            FontFamily = "Segoe MDL2 Assets", FontSize = 15,
+            HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.Center,
+            WidthRequest = 32, HeightRequest = 30, Margin = new Thickness(0, 0, 3, 0),
+            MinimumWidthRequest = 0, MinimumHeightRequest = 0, Padding = 0,
+            BorderWidth = 0, BackgroundColor = Colors.Transparent, Opacity = 0.7
+        };
+        void UpdateEye()
+        {
+            eye.Text = entry.IsPassword ? "\uE890" : "\uED1A";
+            var action = entry.IsPassword ? "Show password" : "Hide password";
+            SemanticProperties.SetDescription(eye, action);
+            ToolTipProperties.SetText(eye, action);
+        }
+        eye.Clicked += (_, _) => entry.IsPassword = !entry.IsPassword;
+        entry.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(Entry.IsPassword))
+                UpdateEye();
+        };
+        UpdateEye();
+        entry.HandlerChanged += (_, _) =>
+        {
+            if (entry.Handler?.PlatformView is Microsoft.UI.Xaml.Controls.Control input)
+            {
+                input.Padding = new Microsoft.UI.Xaml.Thickness(12, 7, 36, 7);
+            }
+        };
+        row.Add(eye);
+    }
 
     private void OnCancelDialog(object? sender, EventArgs e) => CloseDialog();
 
@@ -553,6 +600,7 @@ public partial class MainPage : ContentPage
                 if (ParentProject.SelectedItem is not Choice parent)
                     throw new InvalidOperationException("Select a parent or choose top level.");
                 new ProjectHierarchy(Records(document, "projects")).SetParent(item, parent.Id);
+                collapsedProjects.Remove(parent.Id);
             }
             save(document);
             var choices = Choices(document, field, label);
@@ -730,7 +778,7 @@ public partial class MainPage : ContentPage
         var form = new VerticalStackLayout
         {
             Padding = 24, Spacing = 12,
-            Children = { current, replacement, confirmation, change, message }
+            Children = { PasswordField(current), PasswordField(replacement), PasswordField(confirmation), change, message }
         };
         change.Clicked += (_, _) =>
         {

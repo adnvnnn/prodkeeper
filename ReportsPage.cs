@@ -6,18 +6,18 @@ namespace ProdKeeper;
 
 public sealed class ReportsPage : WorkspaceView
 {
-    private readonly EncryptedProfile profile;
     private readonly Picker project = new() { WidthRequest = 180 };
     private readonly DatePicker start = new() { Date = DateTime.Today.AddDays(-29) };
     private readonly DatePicker end = new() { Date = DateTime.Today };
     private readonly VerticalStackLayout results = new() { Spacing = 14 };
     private string summary = "";
 
-    public ReportsPage(ContentPage host, EncryptedProfile profile) : base(host)
+    public ReportsPage(ContentPage host, EncryptedProfile profile, JsonObject? snapshot = null,
+        ActivityReport.Report? initial = null) : base(host)
     {
-        this.profile = profile;
         var choices = new List<Choice> { new(null, "All projects") };
-        choices.AddRange((profile.ReadProjects()["projects"] as JsonArray ?? []).OfType<JsonObject>()
+        var data = snapshot ?? profile.ReadProjects();
+        choices.AddRange((data["projects"] as JsonArray ?? []).OfType<JsonObject>()
             .Select(item => new Choice(ProjectOperations.Text(item, "id"), ProjectOperations.Text(item, "name"))));
         if (choices.Count == 1)
         {
@@ -27,7 +27,13 @@ public sealed class ReportsPage : WorkspaceView
         project.ItemsSource = choices;
         project.SelectedIndex = 0;
         var refresh = new Button { Text = "Run report", Style = WorkspaceStyle.Get("PrimaryButton") };
-        refresh.Clicked += (_, _) => Render();
+        refresh.Clicked += (_, _) =>
+        {
+            var first = start.Date ?? DateTime.Today;
+            var last = end.Date ?? DateTime.Today;
+            var id = (project.SelectedItem as Choice)?.Id;
+            ((MainPage)Host).LoadReport(id, first, last, (_, report) => Render(report, first, last));
+        };
         var copy = new Button { Text = "Copy summary" };
         copy.Clicked += async (_, _) => await Clipboard.Default.SetTextAsync(summary);
         Content = WorkspaceStyle.Stack(
@@ -37,17 +43,15 @@ public sealed class ReportsPage : WorkspaceView
                 new HorizontalStackLayout { Spacing = 8, Children = { new Label { Text = "To", VerticalOptions = LayoutOptions.Center }, end } }),
                 new HorizontalStackLayout { Spacing = 8, Children = { copy, refresh } }),
             results);
-        Render();
+        var today = DateTime.Today;
+        Render(initial ?? ActivityReport.Build(data, null, today.AddDays(-29), today), today.AddDays(-29), today);
     }
 
-    private void Render()
+    private void Render(ActivityReport.Report report, DateTime first, DateTime last)
     {
         results.Children.Clear();
         try
         {
-            var first = start.Date ?? DateTime.Today;
-            var last = end.Date ?? DateTime.Today;
-            var report = ActivityReport.Build(profile.ReadProjects(), (project.SelectedItem as Choice)?.Id, first, last);
             summary = report.Summary;
             results.Children.Add(new Label { Text = $"{first:d} to {last:d} · compared with the previous period", FontSize = 12.5 });
             var tiles = new List<View>();

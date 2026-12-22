@@ -7,13 +7,46 @@ namespace ProdKeeper;
 
 public partial class MainPage
 {
-    private void RenderSettings(int selected = 0)
+    private long settingsRevision = -1;
+    private long historyRevision = -1;
+    private int historyGeneration;
+
+    private void RenderSettings(JsonObject? snapshot = null)
     {
+        if (settingsRevision == profile.Revision && SettingsPanel.Children.Count > 0)
+            return;
+        settingsRevision = profile.Revision;
         SettingsPanel.Children.Clear();
-        var pages = new List<(string Title, View Content)>();
-        void AddPage(string title, params View[] controls) =>
-            pages.Add((title, Section("", controls)));
-        var preferences = profile.ReadProjects()["settings"];
+        void AddSection(string title, params View[] controls) =>
+            SettingsPanel.Children.Add(Section(title, controls));
+
+        View Options(string key, int[] values, int current, Func<int, string> label, Action? afterSave = null)
+        {
+            var buttons = new List<Button>();
+            foreach (var value in values)
+            {
+                buttons.Add(ActionButton(label(value), () =>
+                {
+                    if (!profile.IsUnlocked || value == current)
+                        return;
+                    try
+                    {
+                        var data = profile.ReadProjects();
+                        var settings = (JsonObject)(data["settings"] ??= new JsonObject());
+                        settings[key] = value;
+                        profile.SaveProjects(data);
+                        current = value;
+                        for (var i = 0; i < buttons.Count; i++)
+                            buttons[i].Style = Get(values[i] == value ? "PrimaryButton" : "StandardButton");
+                        afterSave?.Invoke();
+                    }
+                    catch (Exception error) { Status.Text = error.Message; }
+                }, value == current ? "PrimaryButton" : "StandardButton"));
+            }
+            return Actions(buttons.ToArray());
+        }
+
+        var preferences = (snapshot ?? profile.ReadProjects())["settings"];
         var theme = (string?)preferences?["theme"] ?? "dark";
         var themes = new[] { ("system", "Match system"), ("light", "Light"), ("dark", "Dark") };
         var appearance = themes.Select(item => ActionButton(item.Item2, () =>
@@ -25,12 +58,12 @@ public partial class MainPage
                 settings["theme"] = item.Item1;
                 profile.SaveProjects(data);
                 ApplyTheme(item.Item1);
-                RenderSettings(selected);
+                RenderSettings();
             }
             catch (Exception error) { Status.Text = error.Message; }
         }, theme == item.Item1 ? "PrimaryButton" : null)).ToArray();
-        AddPage("Appearance", Actions(appearance));
-        AddPage("Security and master password",
+        AddSection("Appearance", Actions(appearance));
+        AddSection("Security and master password",
             Caption("Projects, activity and secrets are encrypted on disk."),
             Actions(ActionButton("Lock now", () => OnLock(null, EventArgs.Empty), "PrimaryButton"),
                 ActionButton("Change master password", () => OnPasswordSettings(null, EventArgs.Empty))));
@@ -38,23 +71,8 @@ public partial class MainPage
         var current = (int?)preferences?["wip"] ?? 3;
         if (!limits.Contains(current))
             limits = [..limits, current];
-        var wip = new Picker { Title = "Work in progress limit",
-            ItemsSource = limits.Select(value => value == 0 ? "Off" : $"{value} {(value == 1 ? "task" : "tasks")}").ToArray(),
-            SelectedIndex = Array.IndexOf(limits, current), HorizontalOptions = LayoutOptions.Start };
-        wip.SelectedIndexChanged += (_, _) =>
-        {
-            if (wip.SelectedIndex < 0)
-                return;
-            try
-            {
-                var data = profile.ReadProjects();
-                var settings = (JsonObject)(data["settings"] ??= new JsonObject());
-                settings["wip"] = limits[wip.SelectedIndex];
-                profile.SaveProjects(data);
-            }
-            catch (Exception error) { Status.Text = error.Message; }
-        };
-        AddPage("Tasks",
+        var wip = Options("wip", limits, current, value => value == 0 ? "Off" : $"{value} {(value == 1 ? "task" : "tasks")}");
+        AddSection("Tasks",
             Caption("Warn when too many tasks are in progress across all projects. Blocked tasks do not count."), wip);
         var notify = new Switch
         {
@@ -75,7 +93,7 @@ public partial class MainPage
             }
             catch (Exception error) { Status.Text = error.Message; }
         };
-        AddPage("Notifications",
+        AddSection("Notifications",
             Caption("Show a Windows notification when a new critical alert appears, such as a failed deploy, a failed backup or an unhealthy site. The tray icon always shows the current status."),
             new HorizontalStackLayout
             {
@@ -86,65 +104,34 @@ public partial class MainPage
         var healthCurrent = (int?)preferences?["healthMin"] ?? 5;
         if (!healthIntervals.Contains(healthCurrent))
             healthCurrent = 5;
-        var health = new Picker
-        {
-            ItemsSource = new[] { "Off", "Every 1 minute", "Every 5 minutes", "Every 15 minutes", "Every hour" },
-            SelectedIndex = Array.IndexOf(healthIntervals, healthCurrent),
-            HorizontalOptions = LayoutOptions.Start
-        };
-        health.SelectedIndexChanged += (_, _) =>
-        {
-            if (health.SelectedIndex < 0)
-                return;
-            try
+        var health = Options("healthMin", healthIntervals, healthCurrent,
+            value => value switch { 0 => "Off", 1 => "Every minute", 60 => "Every hour", _ => $"Every {value} minutes" },
+            () =>
             {
-                var data = profile.ReadProjects();
-                var settings = (JsonObject)(data["settings"] ??= new JsonObject());
-                settings["healthMin"] = healthIntervals[health.SelectedIndex];
-                profile.SaveProjects(data);
                 RestartHealthTimer();
                 SyncAlerts();
-            }
-            catch (Exception error) { Status.Text = error.Message; }
-        };
-        AddPage("Health monitoring",
+            });
+        AddSection("Health monitoring",
             Caption("How often sites are checked automatically. Failed checks appear in Alerts and as Windows notifications."), health);
-        AddPage("Encrypted backup",
+        AddSection("Encrypted backup",
             Caption("An encrypted backup contains your project data and secrets."),
             Actions(ActionButton("Save backup", () => OnExport(null, EventArgs.Empty), "PrimaryButton"),
                 ActionButton("Import previous profile", () => OnRestorePrevious(null, EventArgs.Empty))));
-        AddPage("System information",
+        AddSection("System information",
             Caption("Data folder"), new Label { Text = FileSystem.AppDataDirectory, FontFamily = "Consolas", LineBreakMode = LineBreakMode.CharacterWrap });
-
-        var categories = new Picker
-        {
-            Title = "Settings category",
-            ItemsSource = pages.Select(page => page.Title).ToArray(),
-            SelectedIndex = selected,
-            HorizontalOptions = LayoutOptions.Start,
-            MinimumWidthRequest = 260
-        };
-        var body = new ContentView { Content = pages[selected].Content };
-        categories.SelectedIndexChanged += (_, _) =>
-        {
-            if (categories.SelectedIndex < 0 || section != "Settings" || !SettingsPanel.Children.Contains(categories))
-                return;
-            selected = categories.SelectedIndex;
-            Remember(new Visit("Settings", Category: selected));
-            body.Content = pages[selected].Content;
-            Reveal(body);
-            Status.Text = "";
-            _ = MainScroll.ScrollToAsync(0, 0, false);
-        };
-        SettingsPanel.Children.Add(categories);
-        SettingsPanel.Children.Add(body);
     }
 
-    private void RenderHistory()
+    private void RenderHistory(JsonObject? snapshot = null)
     {
+        if (historyRevision == profile.Revision && HistoryPanel.Children.Count > 0)
+            return;
+        var revision = profile.Revision;
         HistoryPanel.Children.Clear();
-        var data = profile.ReadProjects();
+        var data = snapshot ?? profile.ReadProjects();
         var projects = Records(data, "projects").Select(item => new Choice(Field(item, "id"), Field(item, "name"))).ToList();
+        var history = Records(data, "history").ToArray();
+        data.Remove("history");
+        var names = projects.ToLookup(choice => choice.Id, choice => choice.Label);
         projects.Insert(0, new Choice("", "All projects"));
         var types = new List<Choice>
         {
@@ -180,17 +167,25 @@ public partial class MainPage
 
         void Update()
         {
+            var generation = ++historyGeneration;
+            historyRevision = -1;
             rows.Children.Clear();
             if (kind.SelectedItem is not Choice selectedKind || project.SelectedItem is not Choice selectedProject)
                 return;
-            var matches = Records(data, "history").Where(item =>
+            var matches = history.Where(item =>
                          (selectedKind.Id.Length == 0 || Field(item, "kind") == selectedKind.Id ||
                           selectedKind.Id == "database-restore" && Field(item, "kind") == "dbrestore") &&
                          (selectedProject.Id.Length == 0 || Field(item, "projectId") == selectedProject.Id)).ToArray();
             count.Text = matches.Length > 150 ? $"150 of {matches.Length} entries" : $"{matches.Length} {(matches.Length == 1 ? "entry" : "entries")}";
+            var pending = new Queue<Action>();
             foreach (var item in matches.Take(150))
+                pending.Enqueue(() => AddRow(item));
+            RenderRows(pending, () => generation == historyGeneration && section == "History",
+                () => historyRevision = revision);
+
+            void AddRow(JsonObject item)
             {
-                var name = projects.Find(choice => choice.Id == Field(item, "projectId"))?.Label ?? "";
+                var name = names[Field(item, "projectId")].FirstOrDefault() ?? "";
                 var title = Field(item, "title", Field(item, "kind"));
                 var detail = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)],
                     ColumnSpacing = 12, Padding = new Thickness(4, 8) };
@@ -223,12 +218,20 @@ public partial class MainPage
                 rows.Children.Add(Caption(selectedKind.Id.Length > 0 || selectedProject.Id.Length > 0 ? "No operations match these filters." : "No operations recorded yet."));
         }
 
-        kind.SelectedIndexChanged += (_, _) => Update();
-        project.SelectedIndexChanged += (_, _) => Update();
+        void FilterChanged(object? sender, EventArgs args)
+        {
+            if (section != "History" || !rows.IsLoaded)
+                return;
+            ++historyGeneration;
+            historyRevision = -1;
+            LoadTab("History filter", Update);
+        }
+        kind.SelectedIndexChanged += FilterChanged;
+        project.SelectedIndexChanged += FilterChanged;
         Update();
     }
 
-    private void RenderVault()
+    private void RenderVault(JsonObject? snapshot = null)
     {
         VaultRows.Children.Clear();
         var projectId = section == "Project" ? (Projects.SelectedItem as Choice)?.Id : null;
@@ -236,25 +239,37 @@ public partial class MainPage
         description.VerticalOptions = LayoutOptions.Center;
         VaultRows.Children.Add(Toolbar(description,
             ActionButton("+ New item", () => OnNewVault(null, EventArgs.Empty), "PrimaryButton")));
-        var projects = Records(profile.ReadProjects(), "projects").ToArray();
+        var projects = Records(snapshot ?? profile.ReadProjects(), "projects").ToLookup(project => Field(project, "id"));
         var rows = new VerticalStackLayout();
+        var pending = new Queue<Action>();
         foreach (var item in Records(profile.ReadVault(), "entries"))
         {
             var id = Field(item, "id");
-            var owner = projects.FirstOrDefault(project => Field(project, "id") == Field(item, "projectId"));
+            var owner = projects[Field(item, "projectId")].FirstOrDefault();
             if (projectId is not null && Field(item, "projectId") is var entryProject && entryProject.Length > 0 && entryProject != projectId)
                 continue;
             var category = Array.IndexOf(VaultKinds, Field(item, "kind"));
             var kind = category >= 0 ? (string)VaultKind.ItemsSource[category]! : "Other";
             var caption = string.Join("  ·  ", new[] { kind, owner is null ? "Global" : Field(owner, "name"), Field(item, "username"), Field(item, "url") }
                 .Where(text => text.Length != 0));
+            var label = Field(item, "label");
+            var hasSecret = Field(item, "secret").Length > 0;
+            pending.Enqueue(() => AddEntry(id, label, caption, hasSecret));
+        }
+        if (pending.Count == 0)
+            rows.Children.Add(Caption("No vault entries"));
+        var panel = Panel(rows, new Thickness(16));
+        VaultRows.Children.Add(panel);
+        RenderRows(pending, () => panel.Parent == VaultRows);
+
+        void AddEntry(string id, string label, string caption, bool hasSecret)
+        {
             var row = new Grid
             {
                 ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto)],
                 ColumnSpacing = 12, Padding = new Thickness(4, 8)
             };
-            row.Add(new VerticalStackLayout { Children = { new Label { Text = Field(item, "label"), FontAttributes = FontAttributes.Bold }, Caption(caption) } });
-            var hasSecret = Field(item, "secret").Length > 0;
+            row.Add(new VerticalStackLayout { Children = { new Label { Text = label, FontAttributes = FontAttributes.Bold }, Caption(caption) } });
             const string mask = "••••••••••";
             var value = Caption(hasSecret ? mask : "—");
             value.VerticalOptions = LayoutOptions.Center;
@@ -307,9 +322,6 @@ public partial class MainPage
                 rows.Children.Add(Divider());
             rows.Children.Add(row);
         }
-        if (rows.Children.Count == 0)
-            rows.Children.Add(Caption("No vault entries"));
-        VaultRows.Children.Add(Panel(rows, new Thickness(16)));
     }
 
     private string? ReadVaultSecret(string id) =>

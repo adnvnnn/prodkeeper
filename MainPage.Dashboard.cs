@@ -1,0 +1,76 @@
+using System.Text.Json.Nodes;
+using static ProdKeeper.WorkspaceStyle;
+
+namespace ProdKeeper;
+
+public partial class MainPage
+{
+    private void OnDashboardBack(object? sender, EventArgs e) =>
+        LoadTab("Dashboard", data => ShowProjectTab("overview", data: data));
+
+    private View ProjectDashboard(string id, JsonObject? data = null)
+    {
+        data ??= profile.ReadProjects();
+        var project = Records(data, "projects").FirstOrDefault(p => Field(p, "id") == id);
+        if (project is null)
+            return Caption("Project unavailable.");
+
+        var open = Records(project, "tasks").Count(task => Field(task, "status") != "done");
+        var failed = Records(project, "envs")
+            .Where(site => Field(site, "url").Length > 0 || Field(site, "checkUrl").Length > 0)
+            .Count(site => (bool?)(data["checks"]?[Field(site, "id")] as JsonArray)?.LastOrDefault()?["ok"] == false);
+
+        return AdaptiveGrid([
+            DashboardCard("tasks", "Tasks", "\uE9D5", open > 0 ? $"{open} open" : null),
+            DashboardCard("sprints", "Sprints", "\uE787"),
+            DashboardCard("git", "Git & branches", "\uE8F1"),
+            DashboardCard("flags", "Feature flags", "\uE7C1"),
+            DashboardCard("deploy", "Deploy", "\uE898"),
+            DashboardCard("status", "Live status", "\uE9D9", failed > 0 ? $"{failed} failed" : null),
+            DashboardCard("ci", "CI/CD", "\uE895"),
+            DashboardCard("release", "Releases", "\uE7B8"),
+            DashboardCard("db", "Databases", "\uE950"),
+            DashboardCard("backup", "Backup", "\uE74E"),
+            DashboardCard("vault", "Vault", "\uE72E"),
+            DashboardCard("settings", "Settings", "\uE713")
+        ], 230);
+    }
+
+    private View DashboardCard(string key, string title, string glyph, string? summary = null)
+    {
+        var card = new Grid { HeightRequest = 56 };
+        var button = ActionButton("", () =>
+        {
+            if (key is "git" or "status" or "vault" || key == "tasks" && taskKey != CurrentTaskKey(true))
+                LoadTab(key, data => ShowProjectTab(key, data: data));
+            else
+                LoadTab(key, () => ShowProjectTab(key));
+        }, "NavButton");
+        button.HeightRequest = 56;
+        button.VerticalOptions = LayoutOptions.Fill;
+        SemanticProperties.SetDescription(button, summary is null ? title : $"{title}, {summary}");
+        card.Add(button);
+
+        var content = new Grid
+        {
+            InputTransparent = true, Padding = new Thickness(14, 0), ColumnSpacing = 10,
+            ColumnDefinitions = [new(20), new(GridLength.Star), new(GridLength.Auto)]
+        };
+        content.Add(new Label { Text = glyph, FontFamily = "Segoe MDL2 Assets", FontSize = 18,
+            VerticalOptions = LayoutOptions.Center, HorizontalOptions = LayoutOptions.Center });
+        content.Add(new Label { Text = title, VerticalOptions = LayoutOptions.Center,
+            LineBreakMode = LineBreakMode.TailTruncation }, 1);
+        if (summary is not null)
+        {
+            var count = Caption(summary, 12);
+            count.VerticalOptions = LayoutOptions.Center;
+            if (key == "status")
+                count.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb("#B62332"), Color.FromArgb("#FF8088"));
+            content.Add(count, 2);
+        }
+        card.Add(content);
+        var surface = Panel(card);
+        surface.StrokeThickness = 0;
+        return surface;
+    }
+}

@@ -49,6 +49,12 @@ public partial class MainPage
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
         escape.Invoked += (_, args) =>
         {
+            if (pendingView != null)
+            {
+                CancelPendingView();
+                args.Handled = true;
+                return;
+            }
             if (!DialogOverlay.IsVisible || !DialogContent.IsEnabled)
                 return;
             args.Handled = true;
@@ -58,8 +64,28 @@ public partial class MainPage
     }
 
     private IEnumerable<Button> TaskFilterButtons() => TaskFilters.Select(item =>
-        ActionButton(item.Label, () => { if (taskFilter != item.Key) { taskFilter = item.Key; RenderTasks(); } }, taskFilter == item.Key ? "SelectedTab" : "NavButton"))
+        ActionButton(item.Label, () => SwitchTasks(filter: item.Key), taskFilter == item.Key ? "SelectedTab" : "NavButton"))
         .ToArray();
+
+    private void SwitchTasks(string? filter = null, bool? list = null)
+    {
+        CancelPendingView();
+        if (filter == taskFilter || list == taskList)
+            return;
+        LoadTab("Tasks", data =>
+        {
+            if (list.HasValue)
+            {
+                taskList = list.Value;
+                ShowProjectTab("tasks", data: data);
+            }
+            else
+            {
+                taskFilter = filter!;
+                RenderTasks(data);
+            }
+        });
+    }
 
     private IEnumerable<JsonObject> FilterTasks(IEnumerable<JsonObject> tasks) => tasks
         .Where(task => taskFilter switch
@@ -85,35 +111,59 @@ public partial class MainPage
         CloseDialog();
     }
 
-    private void ShowDialog(string title, params View[] controls) => ShowSizedDialog(title, 660, controls);
-
-    private void ShowSizedDialog(string title, double maxWidth, params View[] controls)
+    private void ShowDialog(string title, params View[] controls)
     {
-        DialogCard.MaximumWidthRequest = maxWidth;
+        CancelPendingView();
         PositionDialog(Width, Height);
-        var heading = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
-        heading.Add(new Label { Text = title, FontSize = 18, FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center });
-        var close = ActionButton("×", CloseDialog, "NavButton");
-        SemanticProperties.SetDescription(close, "Close dialog");
-        heading.Add(close, 1);
-        DialogContent.Content = Stack([heading, Divider(), ..controls]);
-        WorkspaceShell.IsEnabled = TopBar.IsEnabled = false;
+        DialogTitle.Text = title;
+        DialogBody.Children.Clear();
+        foreach (var control in controls)
+            DialogBody.Children.Add(control);
         DialogOverlay.IsVisible = true;
+        DialogClose.Focus();
         _ = DialogContent.ScrollToAsync(0, 0, false);
-        Reveal(DialogCard);
+    }
+
+    // The overlay intercepts pointer input. Guard keyboard focus without disabling every
+    // control in the underlying workspace, which triggers a full visual-state update.
+    private void GuardBackgroundFocus(object? sender, Microsoft.UI.Xaml.Input.GettingFocusEventArgs args)
+    {
+        if (DialogOverlay.IsVisible)
+            args.TryCancel();
+    }
+
+    private void ConfigureDialogFocus()
+    {
+        foreach (var area in new[] { TopBar, WorkspaceShell })
+        {
+            area.HandlerChanging += (_, args) =>
+            {
+                if (args.OldHandler?.PlatformView is Microsoft.UI.Xaml.UIElement old)
+                    old.GettingFocus -= GuardBackgroundFocus;
+            };
+            area.HandlerChanged += (_, _) =>
+            {
+                if (area.Handler?.PlatformView is Microsoft.UI.Xaml.UIElement root)
+                    root.GettingFocus += GuardBackgroundFocus;
+            };
+        }
+        DialogOverlay.HandlerChanged += (_, _) =>
+        {
+            if (DialogOverlay.Handler?.PlatformView is Microsoft.UI.Xaml.UIElement root)
+                root.TabFocusNavigation = Microsoft.UI.Xaml.Input.KeyboardNavigationMode.Cycle;
+        };
     }
 
     private void CloseDialog()
     {
+        CancelPendingView();
         DialogOverlay.IsVisible = false;
-        var old = DialogContent.Content as Layout;
-        DialogContent.Content = null;
-        old?.Children.Clear();
+        DialogBody.Children.Clear();
+        DialogTitle.Text = "";
         var cancel = cancelEditor;
         cancelEditor = null;
         if (profile.IsUnlocked) cancel?.Invoke();
         VaultSecret.Text = "";
-        WorkspaceShell.IsEnabled = TopBar.IsEnabled = true;
     }
 
     private void OnDialogDismiss(object? sender, TappedEventArgs e)
@@ -128,9 +178,11 @@ public partial class MainPage
         DialogCard.MaximumHeightRequest = Math.Max(0, height - 40);
     }
 
-    private void OpenTaskDialog(string? projectId = null, string? taskId = null)
+    private void OpenTaskDialog(string? projectId = null, string? taskId = null) =>
+        LoadView("Task editor", document => BuildTaskDialog(document, projectId, taskId));
+
+    private void BuildTaskDialog(JsonObject document, string? projectId, string? taskId)
     {
-        var document = profile.ReadProjects();
         var owners = Choices(document, "projects", "name");
         var owner = owners.Find(item => item.Id == projectId) ?? owners.FirstOrDefault();
         if (owner is null)
@@ -160,7 +212,6 @@ public partial class MainPage
         var blocked = new CheckBox { IsChecked = (bool?)task?["blocked"] == true, IsEnabled = status.SelectedIndex == 2, WidthRequest = 26 };
         SemanticProperties.SetDescription(blocked, "Blocked");
         status.SelectedIndexChanged += (_, _) => blocked.IsEnabled = status.SelectedIndex == 2;
-        var branch = new Picker { Title = "Git branch" };
         var extra = new List<View>();
         var message = Caption("");
         var save = new Button { Text = "Save", Style = Get("PrimaryButton") };
@@ -220,34 +271,6 @@ public partial class MainPage
                 })));
         }
 
-        async Task PopulateBranches()
-        {
-            if (project.SelectedItem is not Choice target)
-                return;
-            var linked = target.Id == owner.Id && task is not null ? Field(task, "branch") : "";
-            var choices = new List<Choice> { new("", "No branch") };
-            if (linked.Length > 0)
-                choices.Add(new Choice(linked, linked));
-            branch.ItemsSource = choices.ToArray();
-            branch.SelectedIndex = linked.Length > 0 ? 1 : 0;
-            var repository = Find(document, "projects", target);
-            if (repository is null || Field(repository, "repoPath").Length == 0)
-                return;
-            try
-            {
-                var output = await GitStatus.RunAsync(Field(repository, "repoPath"), "Local branches", "", default);
-                if (!Equals(project.SelectedItem, target) || !DialogOverlay.IsVisible)
-                    return;
-                choices.AddRange(output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .Where(name => name != linked).Select(name => new Choice(name, name)));
-                var selection = (branch.SelectedItem as Choice)?.Id;
-                branch.ItemsSource = choices;
-                branch.SelectedItem = choices.Find(item => item.Id == selection) ?? choices[0];
-            }
-            catch (Exception) { }
-        }
-
-        project.SelectedIndexChanged += async (_, _) => await PopulateBranches();
         save.Clicked += async (_, _) =>
         {
             var text = title.Text?.Trim() ?? "";
@@ -263,7 +286,7 @@ public partial class MainPage
                 if (!await AllowWorkInProgress(task, state))
                     return;
                 SaveTask(owner.Id, taskId, target.Id, text, state, priority.SelectedIndex,
-                    TaskEstimates[Math.Max(0, estimate.SelectedIndex)], blocked.IsChecked, (branch.SelectedItem as Choice)?.Id ?? "");
+                    TaskEstimates[Math.Max(0, estimate.SelectedIndex)], blocked.IsChecked);
                 CloseDialog();
                 RenderTasks();
             }
@@ -272,10 +295,9 @@ public partial class MainPage
         };
         var heading = task is null ? "New task" : $"T-{Field(task, "num")} · Edit task";
         ShowDialog(heading, [title, DialogPair(project, status), DialogPair(priority, estimate),
-            Actions(blocked, Caption("Blocked · waiting on CI, a review or someone else")), branch, ..extra,
+            Actions(blocked, Caption("Blocked · waiting on CI, a review or someone else")), ..extra,
             message, Actions(buttons.ToArray())]);
         title.Focus();
-        _ = PopulateBranches();
     }
 
     private static Grid DialogPair(View left, View right)
@@ -287,7 +309,7 @@ public partial class MainPage
     }
 
     private void SaveTask(string fromId, string? taskId, string projectId, string title, string state, int priority,
-        int estimate, bool blocked, string branch)
+        int estimate, bool blocked, string? branch = null)
     {
         var data = profile.ReadProjects();
         var projects = Records(data, "projects").ToArray();
@@ -313,6 +335,7 @@ public partial class MainPage
         task["priority"] = priority;
         task["estimate"] = estimate;
         task["blocked"] = blocked && state == "doing";
+        branch ??= fromId == projectId ? Field(task, "branch") : "";
         if (Field(task, "branch") != branch)
             task["branchAt"] = branch.Length == 0 ? 0 : now;
         task["branch"] = branch;

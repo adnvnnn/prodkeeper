@@ -3,6 +3,10 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="ProdKeeper.App">
     <Application.Resources>
+        <Style TargetType="ScrollView">
+            <Setter Property="VerticalScrollBarVisibility" Value="Never" />
+            <Setter Property="HorizontalScrollBarVisibility" Value="Never" />
+        </Style>
         <Style TargetType="ContentPage" ApplyToDerivedTypes="True">
             <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#222222, Light=#ECECEC}" />
         </Style>
@@ -49,8 +53,8 @@
         </Style>
         <Style TargetType="Button" BasedOn="{StaticResource StandardButton}" />
         <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource StandardButton}">
-            <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#DADADA, Light=#363636}" />
-            <Setter Property="TextColor" Value="{AppThemeBinding Dark=#202020, Light=#FFFFFF}" />
+            <Setter Property="BackgroundColor" Value="#151517" />
+            <Setter Property="TextColor" Value="#FFFFFF" />
             <Setter Property="BorderWidth" Value="0" />
             <Setter Property="FontAttributes" Value="Bold" />
         </Style>
@@ -86,29 +90,37 @@
             <Setter Property="CornerRadius" Value="5" />
             <Setter Property="FontSize" Value="12" />
         </Style>
+        <x:Double x:Key="FieldHeight">40</x:Double>
         <Style TargetType="Entry">
-            <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#1C1C1C, Light=#FFFFFF}" />
-            <Setter Property="TextColor" Value="{AppThemeBinding Dark=#EAEAEA, Light=#262626}" />
-            <Setter Property="PlaceholderColor" Value="{AppThemeBinding Dark=#B9B9B9, Light=#595959}" />
-            <Setter Property="MinimumHeightRequest" Value="38" />
+            <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#242426, Light=#F0F1F4}" />
+            <Setter Property="TextColor" Value="{AppThemeBinding Dark=#F3F3F4, Light=#202024}" />
+            <Setter Property="PlaceholderColor" Value="{AppThemeBinding Dark=#B3B3BA, Light=#60616B}" />
+            <Setter Property="HeightRequest" Value="{StaticResource FieldHeight}" />
             <Setter Property="FontSize" Value="14" />
         </Style>
         <Style TargetType="Editor">
-            <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#1C1C1C, Light=#FFFFFF}" />
-            <Setter Property="TextColor" Value="{AppThemeBinding Dark=#EAEAEA, Light=#262626}" />
-            <Setter Property="PlaceholderColor" Value="{AppThemeBinding Dark=#B9B9B9, Light=#595959}" />
+            <Setter Property="MinimumHeightRequest" Value="40" />
+            <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#242426, Light=#F0F1F4}" />
+            <Setter Property="TextColor" Value="{AppThemeBinding Dark=#F3F3F4, Light=#202024}" />
+            <Setter Property="PlaceholderColor" Value="{AppThemeBinding Dark=#B3B3BA, Light=#60616B}" />
             <Setter Property="FontSize" Value="14" />
         </Style>
         <Style TargetType="Picker">
-            <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#1C1C1C, Light=#FFFFFF}" />
-            <Setter Property="TextColor" Value="{AppThemeBinding Dark=#EAEAEA, Light=#262626}" />
-            <Setter Property="TitleColor" Value="{AppThemeBinding Dark=#B9B9B9, Light=#595959}" />
-            <Setter Property="MinimumHeightRequest" Value="38" />
+            <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#242426, Light=#F0F1F4}" />
+            <Setter Property="TextColor" Value="{AppThemeBinding Dark=#F3F3F4, Light=#202024}" />
+            <Setter Property="TitleColor" Value="{AppThemeBinding Dark=#B3B3BA, Light=#60616B}" />
+            <Setter Property="HeightRequest" Value="{StaticResource FieldHeight}" />
+            <Setter Property="FontSize" Value="14" />
+        </Style>
+        <Style TargetType="DatePicker">
+            <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#242426, Light=#F0F1F4}" />
+            <Setter Property="TextColor" Value="{AppThemeBinding Dark=#F3F3F4, Light=#202024}" />
+            <Setter Property="MinimumHeightRequest" Value="40" />
             <Setter Property="FontSize" Value="14" />
         </Style>
         <Style TargetType="NavigationPage">
             <Setter Property="BarBackgroundColor" Value="{AppThemeBinding Dark=#222222, Light=#ECECEC}" />
-            <Setter Property="BarTextColor" Value="{AppThemeBinding Dark=#EAEAEA, Light=#262626}" />
+            <Setter Property="BarTextColor" Value="{AppThemeBinding Dark=#F3F3F4, Light=#202024}" />
         </Style>
     </Application.Resources>
 </Application>

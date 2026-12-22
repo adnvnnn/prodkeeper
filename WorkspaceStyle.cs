@@ -4,22 +4,6 @@ internal static class WorkspaceStyle
 {
     internal static Style Get(string key) => (Style)Application.Current!.Resources[key];
 
-    internal static void Reveal(View view)
-    {
-        const string transition = "Reveal";
-        view.AbortAnimation(transition);
-        view.Opacity = 1;
-        view.TranslationY = 0;
-        if (!view.IsLoaded || !new Windows.UI.ViewManagement.UISettings().AnimationsEnabled)
-            return;
-
-        new Animation(progress =>
-        {
-            view.Opacity = 0.65 + 0.35 * progress;
-            view.TranslationY = 5 * (1 - progress);
-        }).Commit(view, transition, length: 150, easing: Easing.CubicOut);
-    }
-
     internal static BoxView Divider()
     {
         var rule = new BoxView { HeightRequest = 1, VerticalOptions = LayoutOptions.End, InputTransparent = true };
@@ -93,8 +77,26 @@ internal static class WorkspaceStyle
         return grid;
     }
 
+    internal static void AlignToolbar(View item)
+    {
+        item.VerticalOptions = LayoutOptions.Center;
+        if (item is Button or Picker or DatePicker or Entry)
+            item.HeightRequest = 40;
+        if (item is not Layout layout || item is not (HorizontalStackLayout or FlexLayout))
+            return;
+
+        foreach (var child in layout.Children.OfType<View>())
+        {
+            if (item is FlexLayout)
+                child.Margin = new Thickness(child.Margin.Left, 2, child.Margin.Right, 2);
+            AlignToolbar(child);
+        }
+    }
+
     internal static View Toolbar(View filters, View commands, bool embedded = false)
     {
+        AlignToolbar(filters);
+        AlignToolbar(commands);
         var bar = new Grid
         {
             ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)],

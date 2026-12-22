@@ -15,7 +15,7 @@ public partial class MainPage
             return Section("No monitoring URL defined", Caption("Configure website URLs and health checks in Settings."),
                 Actions(ActionButton("Open settings", () => ShowProjectTab("settings", "health"), "PrimaryButton")));
 
-        var data = profile.ReadProjects();
+        var data = project.Root;
         return Stack(environments.Select(endpoint =>
         {
             var checkId = Field(endpoint, "id");
@@ -45,10 +45,11 @@ public partial class MainPage
                     Actions(ActionButton("Close", CloseDialog))), "TaskCheck");
                 bar.WidthRequest = 11;
                 bar.Margin = new Thickness(0, 0, 3, 4);
-                bar.SetAppThemeColor(Button.BackgroundColorProperty, Color.FromArgb(ok ? "#686868" : "#181818"),
-                    Color.FromArgb(ok ? "#999999" : "#FAFAFA"));
+                bar.BorderWidth = 0;
+                bar.SetAppThemeColor(Button.BackgroundColorProperty, Color.FromArgb(ok ? "#138A5A" : "#D62C3B"),
+                    Color.FromArgb(ok ? "#3ECF8E" : "#F0525F"));
                 SemanticProperties.SetDescription(bar, $"{status}, {stamp}");
-                ToolTipProperties.SetText(bar, $"{stamp} · {detail}");
+                ToolTipProperties.SetText(bar, $"{stamp} · {status} · {detail}");
                 track.Children.Add(bar);
             }
             var check = new Button { Text = "Check now", Style = Get("PrimaryButton") };
