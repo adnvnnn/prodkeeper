@@ -349,18 +349,11 @@ public partial class MainPage
                     continue;
                 var group = new VerticalStackLayout { Spacing = 8 };
                 var id = Field(item, "id");
-                var header = new Grid
-                {
-                    ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)],
-                    ColumnSpacing = 8
-                };
                 var name = Field(item, "name");
                 var title = new Label { Text = name, FontAttributes = FontAttributes.Bold,
                     VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.TailTruncation };
                 ToolTipProperties.SetText(title, name);
-                header.Add(title);
-                header.Add(ActionButton("Open board  ›", () => OpenProject(id), "NavButton"), 1);
-                group.Children.Add(header);
+                group.Children.Add(title);
                 foreach (var task in pending)
                     cards.Enqueue(() => group.Children.Add(TaskCard(task, id)));
                 groups.Add((Panel(group, new Thickness(12)), pending.Length));
