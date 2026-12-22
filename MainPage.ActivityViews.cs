@@ -235,10 +235,6 @@ public partial class MainPage
     {
         VaultRows.Children.Clear();
         var projectId = section == "Project" ? (Projects.SelectedItem as Choice)?.Id : null;
-        var description = Caption(projectId is null ? "All encrypted items" : "Project and global items");
-        description.VerticalOptions = LayoutOptions.Center;
-        VaultRows.Children.Add(Toolbar(description,
-            ActionButton("+ New item", () => OnNewVault(null, EventArgs.Empty), "PrimaryButton")));
         var projects = Records(snapshot ?? profile.ReadProjects(), "projects").ToLookup(project => Field(project, "id"));
         foreach (var project in projects.SelectMany(group => group))
         {

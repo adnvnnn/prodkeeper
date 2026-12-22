@@ -181,6 +181,9 @@ public partial class MainPage
         DialogCard.MaximumHeightRequest = Math.Max(0, height - 40);
     }
 
+    private void OnNewTask(object? sender, EventArgs e) =>
+        OpenTaskDialog(section == "Project" ? (Projects.SelectedItem as Choice)?.Id : null);
+
     private void OpenTaskDialog(string? projectId = null, string? taskId = null) =>
         LoadView("Task editor", document => BuildTaskDialog(document, projectId, taskId));
 

@@ -71,12 +71,20 @@ public partial class MainPage
                 var collapsed = children > 0 && collapsedProjects.Contains(id);
                 hiddenBelow = collapsed ? depth : int.MaxValue;
                 var indent = Math.Min(depth, 6) * 20;
-                var row = new Grid
+                var row = new Grid();
+                var open = ActionButton("", () => OpenProject(id), "NavButton");
+                open.HeightRequest = -1;
+                open.VerticalOptions = LayoutOptions.Fill;
+                SemanticProperties.SetDescription(open, $"Open {name}");
+                row.Add(open);
+                var content = new Grid
                 {
-                    ColumnDefinitions = [new(36), new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)],
+                    InputTransparent = true,
+                    ColumnDefinitions = [new(36), new(GridLength.Star)],
                     Padding = new Thickness(10 + indent, depth == 0 ? 12 : 8, 12, depth == 0 ? 12 : 8),
                     ColumnSpacing = 6
                 };
+                row.Add(content);
                 if (depth > 0)
                 {
                     var divider = Divider();
@@ -95,12 +103,30 @@ public partial class MainPage
                     toggle.FontFamily = "Segoe MDL2 Assets";
                     toggle.FontSize = 14;
                     SemanticProperties.SetDescription(toggle, $"{(collapsed ? "Expand" : "Collapse")} {name}, {children} subprojects");
+                    toggle.HorizontalOptions = LayoutOptions.Start;
+                    toggle.WidthRequest = 36;
+                    toggle.MinimumWidthRequest = 0;
+                    toggle.Margin = content.Padding;
                     row.Add(toggle);
                 }
                 else
                 {
-                    var icon = (DataTemplate)Resources[depth == 0 ? "ProjectIcon" : "SubprojectIcon"];
-                    row.Add((View)icon.CreateContent());
+                    var template = (DataTemplate)Resources[depth == 0 ? "ProjectIcon" : "SubprojectIcon"];
+                    content.Add((View)template.CreateContent());
+                    if (depth == 0)
+                    {
+                        var path = Field(project, "repoPath");
+                        var folder = ActionButton("", async () => await OpenProjectFolderAsync(path), "NavButton");
+                        folder.HorizontalOptions = LayoutOptions.Start;
+                        folder.VerticalOptions = LayoutOptions.Center;
+                        folder.WidthRequest = 36;
+                        folder.MinimumWidthRequest = 0;
+                        folder.Padding = 0;
+                        folder.Margin = content.Padding;
+                        ToolTipProperties.SetText(folder, string.IsNullOrWhiteSpace(path) ? "No folder configured" : path);
+                        SemanticProperties.SetDescription(folder, $"Open folder for {name}");
+                        row.Add(folder);
+                    }
                 }
 
                 var title = new Label
@@ -121,25 +147,8 @@ public partial class MainPage
                 var subtitle = Caption(string.Join("  ·  ", details), 12);
                 subtitle.LineBreakMode = LineBreakMode.TailTruncation;
                 var info = new VerticalStackLayout { Spacing = 3, VerticalOptions = LayoutOptions.Center, Children = { title, subtitle } };
-                ToolTipProperties.SetText(info, tree.Path(id) + Environment.NewLine + subtitle.Text);
-                var tap = new TapGestureRecognizer();
-                tap.Tapped += (_, _) => OpenProject(id);
-                info.GestureRecognizers.Add(tap);
-                row.Add(info, 1);
-
-                var add = ActionButton("+", () => OpenProjectEditor(null, id), "NavButton");
-                var open = ActionButton("›", () => OpenProject(id), "NavButton");
-                foreach (var button in new[] { add, open })
-                {
-                    button.WidthRequest = 36;
-                    button.Padding = 0;
-                    button.FontSize = 19;
-                    var hint = button == add ? $"Add subproject to {name}" : $"Open {name}";
-                    ToolTipProperties.SetText(button, hint);
-                    SemanticProperties.SetDescription(button, hint);
-                }
-                row.Add(add, 2);
-                row.Add(open, 3);
+                ToolTipProperties.SetText(open, tree.Path(id) + Environment.NewLine + subtitle.Text);
+                content.Add(info, 1);
                 branch.Children.Add(row);
             }
             ProjectCards.Children.Add(Panel(branch));
@@ -159,6 +168,14 @@ public partial class MainPage
         }
     });
 
+    private void OnProjectsBreadcrumb(object? sender, EventArgs e) => NavigateToSection("Projects");
+
+    private async void OnProjectPathSizeChanged(object? sender, EventArgs e)
+    {
+        if (PathScroll is { Width: > 0 } && sender is View path)
+            await PathScroll.ScrollToAsync(Math.Max(0, path.Width + 8 - PathScroll.Width), 0, false);
+    }
+
     private void RenderProjectDetails(JsonObject data)
     {
         var project = Find(data, "projects", Projects.SelectedItem);
@@ -166,55 +183,48 @@ public partial class MainPage
             return;
 
         var id = Field(project, "id");
-        var parentId = ProjectHierarchy.Parent(project);
-        SectionTitle.Text = Field(project, "name");
-        ProjectPath.Text = parentId.Length == 0 ? "Projects" :
-            "Projects  /  " + new ProjectHierarchy(Records(data, "projects")).Path(parentId);
+        var hierarchy = new ProjectHierarchy(Records(data, "projects"));
+        PathLinks.Children.Clear();
+        foreach (var part in hierarchy.Breadcrumbs(id))
+        {
+            PathLinks.Children.Add(new Label { Text = "/", FontSize = SectionTitle.FontSize,
+                Opacity = 0.55, VerticalOptions = LayoutOptions.Center });
+            var link = ActionButton(part.Name, () => OpenProject(part.Id), "NavButton");
+            link.StyleId = "Breadcrumb";
+            link.FontSize = SectionTitle.FontSize;
+            link.FontAttributes = FontAttributes.None;
+            link.Padding = new Thickness(8, 0);
+            link.MinimumWidthRequest = 0;
+            link.MinimumHeightRequest = 0;
+            link.HeightRequest = 40;
+            PathLinks.Children.Add(link);
+        }
+        ToolTipProperties.SetText(PathLinks, hierarchy.Path(id));
         var repo = Field(project, "repoPath");
 
-        var commands = new HorizontalStackLayout { Spacing = 8 };
-        foreach (var command in new[] { "Run", "Build", "Test" })
+        OpenProjectFolder.CommandParameter = Directory.Exists(repo) ? repo : null;
+    }
+
+    private async void OnOpenProjectFolder(object? sender, EventArgs e)
+    {
+        if (OpenProjectFolder.CommandParameter is string path)
+            await OpenProjectFolderAsync(path);
+    }
+
+    private async Task OpenProjectFolderAsync(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
         {
-            var button = ActionButton(command, async () =>
-                await StartProjectCommand(id, command.ToLowerInvariant(), command),
-                command == "Run" ? "PrimaryButton" : "StandardButton");
-            var icon = new FontImageSource
-            {
-                FontFamily = "Segoe MDL2 Assets", Size = 15,
-                Glyph = command switch { "Run" => "", "Build" => "", _ => "" }
-            };
-            icon.SetAppThemeColor(FontImageSource.ColorProperty, command == "Run" ? Colors.White : Colors.Black, Colors.White);
-            button.ImageSource = icon;
-            button.ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Left, 7);
-            commands.Children.Add(button);
+            await DisplayAlertAsync("No project folder", "Set the local repository path in Edit project.", "OK");
+            return;
         }
-        var actions = ActionButton("…", async () =>
+        try
         {
-            var options = new List<string> { "Edit project", "New subproject" };
-            if (parentId.Length > 0)
-                options.Add("Open parent");
-            if (Directory.Exists(repo))
-                options.Add("Open folder");
-            var choice = await DisplayActionSheetAsync(Field(project, "name"), "Cancel", null, options.ToArray());
-            if (!profile.IsUnlocked || section != "Project" || (Projects.SelectedItem as Choice)?.Id != id)
+            if (Directory.Exists(path) && await global::Windows.System.Launcher.LaunchFolderPathAsync(Path.GetFullPath(path)))
                 return;
-            switch (choice)
-            {
-                case "New subproject": OpenProjectEditor(null, id); break;
-                case "Open parent": OpenProject(parentId); break;
-                case "Edit project": ShowProjectEditor(); break;
-                case "Open folder":
-                    try { await Microsoft.Maui.ApplicationModel.Launcher.Default.OpenAsync(new Uri(repo)); }
-                    catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
-                    break;
-            }
-        }, "NavButton");
-        ToolTipProperties.SetText(actions, "More project actions");
-        SemanticProperties.SetDescription(actions, "More project actions");
-        commands.Children.Add(actions);
-        ProjectActions.Content = commands;
-        AlignToolbar(ProjectActions.Content);
-        PositionProjectActions(Width);
+        }
+        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+        await DisplayAlertAsync("Could not open folder", "Check the local repository path in Edit project.", "OK");
     }
 
     private void SetSectionContent(View? content)
@@ -236,8 +246,11 @@ public partial class MainPage
         VaultEditor.IsVisible = false;
         TaskPanel.IsVisible = destination == "tasks";
         VaultPanel.IsVisible = destination == "vault";
-        DashboardBack.IsVisible = destination != "overview";
-        ProjectPath.IsVisible = destination == "overview";
+        NewVaultItem.IsVisible = VaultPanel.IsVisible;
+        ProjectTabCrumb.IsVisible = destination != "overview";
+        ProjectTabCrumb.Text = ProjectTabCrumb.IsVisible ? "/  " + ProjectTabTitle(destination) : "";
+        ProjectActions.IsVisible = destination == "overview";
+        FolderAction.IsVisible = OpenProjectFolder.CommandParameter is string;
 
         var selectedProject = destination is "git" or "status" ? Find(data ?? profile.ReadProjects(), "projects", project) : null;
         var repo = selectedProject is null ? "" : Field(selectedProject, "repoPath");
@@ -266,7 +279,7 @@ public partial class MainPage
         _ = MainScroll.ScrollToAsync(0, 0, false);
     }
 
-    private async Task StartProjectCommand(string projectId, string kind, string label)
+    internal async Task StartProjectCommand(string projectId, string kind, string label, Action configure)
     {
         var key = (projectId, kind);
         if (runningCommands.TryGetValue(key, out var current))
@@ -279,7 +292,7 @@ public partial class MainPage
             return;
         if (project[kind] is not JsonObject command || string.IsNullOrWhiteSpace(Field(command, "command")))
         {
-            ShowProjectTab("settings", kind);
+            configure();
             return;
         }
 
@@ -339,8 +352,9 @@ public partial class MainPage
         var data = snapshot ?? profile.ReadProjects();
         if (section == "Tasks")
         {
-            TaskOverview.Children.Add(Toolbar(Actions(TaskFilterButtons().ToArray()),
-                ActionButton("+ New task", () => OpenTaskDialog(), "PrimaryButton")));
+            var filters = Actions(TaskFilterButtons().ToArray());
+            AlignToolbar(filters);
+            TaskOverview.Children.Add(Panel(filters, new Thickness(14, 9)));
             var groups = new List<(View Panel, int Count)>();
             foreach (var item in Records(data, "projects"))
             {
@@ -373,15 +387,7 @@ public partial class MainPage
         TaskOverview.Children.Add(Toolbar(Actions(
             ActionButton("Board", () => SwitchTasks(list: false), taskList ? "NavButton" : "SelectedTab"),
             ActionButton("List", () => SwitchTasks(list: true), taskList ? "SelectedTab" : "NavButton")),
-            new HorizontalStackLayout
-            {
-                Spacing = 8,
-                Children =
-                {
-                    ActionButton("Quick add", () => QuickAddTask(projectId), "NavButton"),
-                    ActionButton("+ New task", () => OpenTaskDialog(projectId), "PrimaryButton")
-                }
-            }));
+            ActionButton("Quick add", () => QuickAddTask(projectId), "NavButton")));
         var tasks = Records(project, "tasks").ToArray();
         if (taskList)
         {
@@ -476,31 +482,16 @@ public partial class MainPage
     protected override void OnSizeAllocated(double width, double height)
     {
         base.OnSizeAllocated(width, height);
-        if (ProjectsActions is not null)
+        if (WorkspaceShell is not null)
         {
             const double maxWorkspaceWidth = 1200;
             var margin = new Thickness(Math.Max(0, (width - maxWorkspaceWidth) / 2), 0);
             TopBar.Margin = WorkspaceShell.Margin = margin;
-            PositionProjectActions(Math.Min(width, maxWorkspaceWidth));
         }
         if (DialogOverlay?.IsVisible == true)
             PositionDialog(width, height);
         if (profile?.IsUnlocked == true && section == "Project" && projectTab == "tasks" && !taskList && BoardColumns(width) != boardColumns)
             RenderTasks();
-    }
-
-    private void PositionProjectActions(double width)
-    {
-        var wrap = width is > 0 and < 680;
-        Grid.SetColumnSpan(SectionHeading, wrap ? 2 : 1);
-        Grid.SetRow(ProjectsActions, wrap ? 1 : 0);
-        Grid.SetColumn(ProjectsActions, wrap ? 0 : 1);
-        Grid.SetColumnSpan(ProjectsActions, wrap ? 2 : 1);
-        ProjectsActions.Margin = wrap ? new Thickness(0, 10, 0, 0) : default;
-        Grid.SetRow(ProjectActions, wrap ? 1 : 0);
-        Grid.SetColumn(ProjectActions, wrap ? 0 : 1);
-        Grid.SetColumnSpan(ProjectActions, wrap ? 2 : 1);
-        ProjectActions.Margin = wrap ? new Thickness(0, 10, 0, 0) : default;
     }
 
     private static int BoardColumns(double width) => width switch { >= 980 => 4, > 0 and < 600 => 1, _ => 2 };

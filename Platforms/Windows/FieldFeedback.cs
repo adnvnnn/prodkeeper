@@ -68,6 +68,9 @@ internal static class FieldFeedback
                 picker.HeaderTemplate = null;
             };
             combo.MaxDropDownHeight = 200;
+            if (!Accessibility.HighContrast &&
+                Xaml.Application.Current.Resources.TryGetValue("WorkspaceOption", out var option) && option is Xaml.Style style)
+                combo.ItemContainerStyle = style;
             combo.DropDownOpened += static (sender, _) =>
             {
                 if (sender is Xaml.Controls.ComboBox picker)
@@ -132,7 +135,8 @@ internal static class FieldFeedback
         }
         if (view is Button && field is Microsoft.UI.Xaml.Controls.Button button)
         {
-            if (Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("WorkspaceButtonTemplate", out var template)
+            var key = view.StyleId == "Breadcrumb" ? "BreadcrumbTemplate" : "WorkspaceButtonTemplate";
+            if (Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue(key, out var template)
                 && template is Microsoft.UI.Xaml.Controls.ControlTemplate buttonTemplate)
                 button.Template = buttonTemplate;
         }

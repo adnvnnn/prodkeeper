@@ -112,7 +112,6 @@ public sealed class ProjectOperationsPage : WorkspaceView
             catch (Exception error) { output.Text = error.Message; }
         };
         save.Clicked += (_, _) => Save();
-        run.Clicked += async (_, _) => await RunOperationAsync();
         stop.Clicked += (_, _) => active?.Cancel();
 
         run.Style = WorkspaceStyle.Get("PrimaryButton");
@@ -141,13 +140,29 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 Edit(Current.Label, editor, () => items.SelectedItem = previous);
             }
             add.Clicked += (_, _) => Configure(true);
+            bool IsProjectCommand() => group == "project-settings" && category.SelectedIndex >= 0
+                && Current.Kind is "run" or "build" or "test" && Host is MainPage;
+            run.Clicked += async (_, _) =>
+            {
+                if (IsProjectCommand() && Host is MainPage main)
+                    await main.StartProjectCommand(projectId, Current.Kind, Current.Label, () => Configure(false));
+                else
+                    await RunOperationAsync();
+            };
             var edit = CommandButton("Configure", () => Configure(false));
             edit.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: save));
             var recent = CommandButton("Recent operations", () => { RefreshHistory(); Edit("Recent project operations", history); });
+            var result = WorkspaceStyle.Output(output);
+            category.SelectedIndexChanged += (_, _) =>
+            {
+                var command = IsProjectCommand();
+                run.Text = command ? Current.Label : "Run";
+                stop.IsVisible = result.IsVisible = !command;
+            };
             Content = WorkspaceStyle.Stack(
                 WorkspaceStyle.Section(heading, category, WorkspaceStyle.Actions(items, add, remove),
                     WorkspaceStyle.Actions(run, edit, stop, recent)),
-                WorkspaceStyle.Output(output));
+                result);
         }
         category.SelectedIndex = Array.FindIndex(availableOperations, operation => operation.Kind == operationKind);
         if (selectedConfig is not null && IsCollection && items.ItemsSource is IEnumerable<Choice> choices &&

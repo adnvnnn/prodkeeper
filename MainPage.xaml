@@ -80,21 +80,42 @@
                 </Border>
             </Grid>
         </ScrollView>
-        <Grid x:Name="WorkspaceShell" Grid.Row="1" RowDefinitions="Auto,*" IsVisible="False">
-            <Grid x:Name="PageHeader" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12" Padding="22,14,22,14">
-                <VerticalStackLayout x:Name="SectionHeading" VerticalOptions="Center" Spacing="4">
-                    <Label x:Name="ProjectPath" FontSize="13" Opacity="0.75" LineBreakMode="HeadTruncation" IsVisible="False" />
-                    <Button x:Name="DashboardBack" Text="‹  Dashboard" Style="{StaticResource NavButton}"
-                            HorizontalOptions="Start" Padding="0" IsVisible="False" Clicked="OnDashboardBack" />
-                    <Label x:Name="SectionTitle" Style="{StaticResource PageHeading}" LineBreakMode="TailTruncation" />
-                </VerticalStackLayout>
-                <HorizontalStackLayout x:Name="ProjectsActions" Grid.Column="1" Spacing="8">
-                    <Button Text="+ New" Style="{StaticResource PrimaryButton}" Clicked="OnNewProject" />
-                </HorizontalStackLayout>
-                <ContentView x:Name="ProjectActions" Grid.Column="1" IsVisible="False" />
-            </Grid>
-            <ScrollView x:Name="MainScroll" Grid.Row="1" Orientation="Vertical" IsVisible="False">
-                <VerticalStackLayout Padding="22,0,22,96">
+        <Grid x:Name="WorkspaceShell" Grid.Row="1" IsVisible="False">
+            <ScrollView x:Name="MainScroll" Orientation="Vertical" IsVisible="False">
+                <VerticalStackLayout Padding="22,10,22,96">
+                    <Grid x:Name="PageHeader" Padding="0,8" ColumnDefinitions="*,Auto" RowDefinitions="40">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <Label x:Name="SectionTitle" Style="{StaticResource PageHeading}" LineBreakMode="TailTruncation"
+                                   HeightRequest="40" VerticalTextAlignment="Center" />
+                            <Button x:Name="ProjectsLink" StyleId="Breadcrumb" Style="{StaticResource NavButton}"
+                                    Padding="0" MinimumWidthRequest="0" IsVisible="False"
+                                    SemanticProperties.Description="Projects" Clicked="OnProjectsBreadcrumb" />
+                            <ScrollView x:Name="PathScroll" Grid.Column="1" Orientation="Horizontal" HorizontalScrollBarVisibility="Never"
+                                        IsVisible="{Binding Source={x:Reference ProjectsLink}, Path=IsVisible}">
+                                <HorizontalStackLayout Margin="8,0,0,0" SizeChanged="OnProjectPathSizeChanged">
+                                    <HorizontalStackLayout x:Name="PathLinks" />
+                                    <Label x:Name="ProjectTabCrumb" Style="{StaticResource PageHeading}"
+                                           FontAttributes="None" Opacity="0.75" IsVisible="False" />
+                                </HorizontalStackLayout>
+                            </ScrollView>
+                        </Grid>
+                        <Button x:Name="ProjectsActions" Grid.Column="1" Text="+ New project" HeightRequest="40" Margin="12,0,0,0"
+                                Style="{StaticResource PrimaryButton}" Clicked="OnNewProject" IsVisible="False" />
+                        <Button Grid.Column="1" Text="+ New task" HeightRequest="40" Margin="12,0,0,0"
+                                Style="{StaticResource PrimaryButton}" Clicked="OnNewTask"
+                                IsVisible="{Binding Source={x:Reference TaskPanel}, Path=IsVisible}" />
+                        <Button x:Name="NewVaultItem" Grid.Column="1" Text="+ New item" HeightRequest="40" Margin="12,0,0,0"
+                                Style="{StaticResource PrimaryButton}" Clicked="OnNewVault" IsVisible="False" />
+                        <HorizontalStackLayout x:Name="ProjectActions" Grid.Column="1" IsVisible="False" Margin="12,0,0,0" Spacing="8">
+                            <Grid x:Name="FolderAction" WidthRequest="40" HeightRequest="40">
+                                <Button x:Name="OpenProjectFolder" Style="{StaticResource NavButton}" Padding="0" MinimumWidthRequest="0"
+                                        SemanticProperties.Description="Open folder" ToolTipProperties.Text="Open folder" Clicked="OnOpenProjectFolder" />
+                                <Path Style="{StaticResource TreeIcon}" InputTransparent="True"
+                                      Data="M 3 6 Q 3 4 5 4 H 9 L 11 6 H 17 Q 19 6 19 8 V 16 Q 19 18 17 18 H 5 Q 3 18 3 16 Z" />
+                            </Grid>
+                            <Button Text="Edit project" HeightRequest="40" Style="{StaticResource PrimaryButton}" Clicked="OnEditProject" />
+                        </HorizontalStackLayout>
+                    </Grid>
                     <VerticalStackLayout x:Name="WorkspacePanel" IsVisible="False" Spacing="14">
                         <VerticalStackLayout x:Name="SettingsPanel" Spacing="12" IsVisible="False" />
                         <VerticalStackLayout x:Name="HistoryPanel" Spacing="12" IsVisible="False" />

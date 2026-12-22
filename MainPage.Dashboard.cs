@@ -5,8 +5,22 @@ namespace ProdKeeper;
 
 public partial class MainPage
 {
-    private void OnDashboardBack(object? sender, EventArgs e) =>
-        LoadTab("Dashboard", data => ShowProjectTab("overview", data: data));
+    private static string ProjectTabTitle(string key) => key switch
+    {
+        "tasks" => "Tasks",
+        "sprints" => "Sprints",
+        "git" => "Git & branches",
+        "flags" => "Feature flags",
+        "deploy" => "Deploy",
+        "status" => "Live status",
+        "ci" => "CI/CD",
+        "release" => "Releases",
+        "db" => "Databases",
+        "backup" => "Backup",
+        "vault" => "Vault",
+        "settings" => "Settings",
+        _ => key
+    };
 
     private View ProjectDashboard(string id, JsonObject? data = null)
     {
@@ -21,23 +35,24 @@ public partial class MainPage
             .Count(site => (bool?)(data["checks"]?[Field(site, "id")] as JsonArray)?.LastOrDefault()?["ok"] == false);
 
         return AdaptiveGrid([
-            DashboardCard("tasks", "Tasks", "\uE9D5", open > 0 ? $"{open} open" : null),
-            DashboardCard("sprints", "Sprints", "\uE787"),
-            DashboardCard("git", "Git & branches", "\uE8F1"),
-            DashboardCard("flags", "Feature flags", "\uE7C1"),
-            DashboardCard("deploy", "Deploy", "\uE898"),
-            DashboardCard("status", "Live status", "\uE9D9", failed > 0 ? $"{failed} failed" : null),
-            DashboardCard("ci", "CI/CD", "\uE895"),
-            DashboardCard("release", "Releases", "\uE7B8"),
-            DashboardCard("db", "Databases", "\uE950"),
-            DashboardCard("backup", "Backup", "\uE74E"),
-            DashboardCard("vault", "Vault", "\uE72E"),
-            DashboardCard("settings", "Settings", "\uE713")
+            DashboardCard("tasks", "\uE9D5", open > 0 ? $"{open} open" : null),
+            DashboardCard("sprints", "\uE787"),
+            DashboardCard("git", "\uE8F1"),
+            DashboardCard("flags", "\uE7C1"),
+            DashboardCard("deploy", "\uE898"),
+            DashboardCard("status", "\uE9D9", failed > 0 ? $"{failed} failed" : null),
+            DashboardCard("ci", "\uE895"),
+            DashboardCard("release", "\uE7B8"),
+            DashboardCard("db", "\uE950"),
+            DashboardCard("backup", "\uE74E"),
+            DashboardCard("vault", "\uE72E"),
+            DashboardCard("settings", "\uE713")
         ], 230);
     }
 
-    private View DashboardCard(string key, string title, string glyph, string? summary = null)
+    private View DashboardCard(string key, string glyph, string? summary = null)
     {
+        var title = ProjectTabTitle(key);
         var card = new Grid { HeightRequest = 56 };
         var button = ActionButton("", () =>
         {

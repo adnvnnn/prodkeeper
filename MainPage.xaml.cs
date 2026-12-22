@@ -21,7 +21,6 @@ public partial class MainPage : ContentPage
         AddPasswordEye(VaultSecretRow, VaultSecret);
         foreach (var item in TopBar.Children.OfType<View>())
             WorkspaceStyle.AlignToolbar(item);
-        WorkspaceStyle.AlignToolbar(ProjectsActions);
         this.profile = profile;
         BuildNavigation();
         this.previousProfile = previousProfile;
@@ -164,7 +163,7 @@ public partial class MainPage : ContentPage
         _ = MainScroll.ScrollToAsync(0, 0, false);
         SectionTitle.Text = section switch
         {
-            "Project" => (Projects.SelectedItem as Choice)?.Label,
+            "Project" => "Projects",
             "History" => "Operation history",
             "Vault" => "Password vault",
             _ => section
@@ -173,10 +172,10 @@ public partial class MainPage : ContentPage
         ProjectSelector.IsVisible = section == "Projects";
         ProjectCards.IsVisible = section == "Projects";
         Projects.IsVisible = false;
-        ProjectsActions.IsVisible = section == "Projects";
         ProjectEditor.IsVisible = false;
-        ProjectActions.IsVisible = section == "Project";
-        DashboardBack.IsVisible = ProjectPath.IsVisible = false;
+        ProjectActions.IsVisible = false;
+        NewVaultItem.IsVisible = section == "Vault";
+        ProjectsLink.IsVisible = section == "Project";
         TaskPanel.IsVisible = section == "Tasks";
         if (section != "Vault") VaultRows.Children.Clear();
         if (section == "Project")
@@ -195,8 +194,7 @@ public partial class MainPage : ContentPage
             }
             SetSectionContent(reports);
         }
-        if (section == "Projects")
-            ProjectsActions.IsVisible = Projects.ItemsSource?.Count > 0;
+        ProjectsActions.IsVisible = section == "Projects" && Projects.ItemsSource?.Count > 0;
         if (section == "Tasks")
             RenderTasks(data);
         HistoryPanel.IsVisible = section == "History";
@@ -401,7 +399,7 @@ public partial class MainPage : ContentPage
         editingProject = null;
         ParentProject.ItemsSource = null;
 
-        ProjectActions.Content = null;
+        OpenProjectFolder.CommandParameter = null;
         HistoryPanel.Children.Clear();
         SettingsPanel.Children.Clear();
         VaultRows.Children.Clear();
@@ -446,6 +444,7 @@ public partial class MainPage : ContentPage
     }
 
     private void ShowProjectEditor() => OpenProjectEditor(Projects.SelectedItem as Choice, "");
+    private void OnEditProject(object? sender, EventArgs e) => ShowProjectEditor();
 
     private void OpenProjectEditor(Choice? target, string defaultParent) =>
         LoadView("Project editor", data => BuildProjectEditor(target, defaultParent, data));

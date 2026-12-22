@@ -31,16 +31,18 @@ internal sealed class ProjectHierarchy
         return true;
     }
 
-    public string Path(string id)
+    public string Path(string id) => string.Join(" / ", Breadcrumbs(id).Select(part => part.Name));
+
+    public IEnumerable<(string Id, string Name)> Breadcrumbs(string id)
     {
-        var names = new Stack<string>();
+        var parts = new Stack<(string Id, string Name)>();
         var seen = new HashSet<string>();
         while (seen.Add(id) && projects.TryGetValue(id, out var item))
         {
-            names.Push((string?)item["name"] ?? "");
+            parts.Push((id, (string?)item["name"] ?? ""));
             id = Parent(item);
         }
-        return string.Join(" / ", names);
+        return parts;
     }
 
     public IEnumerable<(JsonObject Project, int Depth)> Branch(JsonObject root)
