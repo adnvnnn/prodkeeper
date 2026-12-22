@@ -66,6 +66,14 @@ internal static class FieldFeedback
                 var picker = (Xaml.Controls.ComboBox)sender;
                 picker.Header = null;
                 picker.HeaderTemplate = null;
+                SimplifyDropdownAnimation(picker);
+            };
+            combo.MaxDropDownHeight = 200;
+            combo.DropDownOpened += static (sender, _) => KeepDropdownBelow((Xaml.Controls.ComboBox)sender);
+            combo.SelectionChanged += static (sender, _) =>
+            {
+                if (sender is Xaml.Controls.ComboBox { IsDropDownOpen: true } open)
+                    ShowOpenValue(open);
             };
         }
         if (view is Entry or Editor or Picker)
@@ -111,8 +119,10 @@ internal static class FieldFeedback
                 input.Padding = new Microsoft.UI.Xaml.Thickness(12, 7, 12, 7);
             else if (view is Picker or DatePicker)
                 input.Padding = new Microsoft.UI.Xaml.Thickness(12, 0, 8, 0);
-            if (view is Picker)
+            if (view is Picker or DatePicker)
             {
+                if (view is DatePicker)
+                    input.MinWidth = 0;
                 input.VerticalAlignment = Xaml.VerticalAlignment.Stretch;
                 input.VerticalContentAlignment = Xaml.VerticalAlignment.Center;
             }
@@ -123,5 +133,68 @@ internal static class FieldFeedback
                 && template is Microsoft.UI.Xaml.Controls.ControlTemplate buttonTemplate)
                 button.Template = buttonTemplate;
         }
+    }
+
+    // Open the list below the field, and keep the field text visible while it is open.
+    private static void KeepDropdownBelow(Xaml.Controls.ComboBox combo)
+    {
+        ShowOpenValue(combo);
+        combo.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (combo.IsDropDownOpen && FindDescendant<Xaml.Controls.Primitives.Popup>(combo) is { } popup)
+            {
+                popup.VerticalOffset = combo.ActualHeight + 4;
+                FadeIn(popup);
+            }
+        });
+    }
+
+    // Remove the default expand/split animation so the list opens with a short fade.
+    private static void SimplifyDropdownAnimation(Xaml.Controls.ComboBox combo)
+    {
+        if (VisualTreeHelper.GetChildrenCount(combo) == 0 || VisualTreeHelper.GetChild(combo, 0) is not Xaml.FrameworkElement root)
+            return;
+        foreach (var group in Xaml.VisualStateManager.GetVisualStateGroups(root))
+            foreach (var state in group.States)
+                if (state.Name is "Opened" or "Closed" && state.Storyboard is { } storyboard)
+                    storyboard.Children.Clear();
+    }
+
+    private static void FadeIn(Xaml.Controls.Primitives.Popup popup)
+    {
+        if (popup.Child is not Xaml.FrameworkElement child)
+            return;
+        child.Opacity = 0;
+        var fade = new Xaml.Media.Animation.DoubleAnimation
+        {
+            To = 1, Duration = new Xaml.Duration(TimeSpan.FromMilliseconds(120))
+        };
+        Xaml.Media.Animation.Storyboard.SetTarget(fade, child);
+        Xaml.Media.Animation.Storyboard.SetTargetProperty(fade, "Opacity");
+        var storyboard = new Xaml.Media.Animation.Storyboard();
+        storyboard.Children.Add(fade);
+        storyboard.Begin();
+    }
+
+    private static void ShowOpenValue(Xaml.Controls.ComboBox combo)
+    {
+        if (FindDescendant<Xaml.Controls.ContentPresenter>(combo, skipPopup: true) is { } presenter)
+            presenter.Content = combo.SelectedItem?.ToString() ?? combo.PlaceholderText ?? "";
+    }
+
+    private static T? FindDescendant<T>(Xaml.DependencyObject root, bool skipPopup = false)
+        where T : Xaml.FrameworkElement
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match)
+                return match;
+            if (skipPopup && child is Xaml.Controls.Primitives.Popup)
+                continue;
+            if (FindDescendant<T>(child, skipPopup) is { } found)
+                return found;
+        }
+        return null;
     }
 }
