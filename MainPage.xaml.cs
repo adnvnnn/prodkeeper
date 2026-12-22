@@ -8,7 +8,7 @@ public partial class MainPage : ContentPage
     private readonly EncryptedProfile profile;
     private readonly string? previousProfile;
     private string section = "Projects";
-    private static readonly string[] VaultKinds = ["server", "db", "api", "web", "other"];
+    private static readonly string[] VaultKinds = ["server", "db", "api", "web", "template", "other"];
     private static readonly string[] TaskStates = ["backlog", "todo", "doing", "done"];
 
     public MainPage(EncryptedProfile profile, string? previousProfile)
@@ -25,7 +25,8 @@ public partial class MainPage : ContentPage
         this.profile = profile;
         BuildNavigation();
         this.previousProfile = previousProfile;
-        VaultKind.ItemsSource = new[] { "Server / SSH", "Database", "API key / token", "Panel / website", "Other" };
+        VaultKind.ItemsSource = new[] { "Server / SSH", "Database", "API key / token", "Panel / website", "Template", "Other" };
+        VaultKind.SelectedIndexChanged += (_, _) => UpdateVaultFields();
         VaultKind.SelectedIndex = VaultKinds.Length - 1;
         ProjectPriorityInput.ItemsSource = new[] { "Low", "Normal", "High" };
         InitializeNotifications();
@@ -428,7 +429,7 @@ public partial class MainPage : ContentPage
         VaultKind.SelectedIndex = kind < 0 ? VaultKinds.Length - 1 : kind;
         VaultSecret.Text = "";
         VaultSecret.IsPassword = true;
-        VaultSecret.Placeholder = !string.IsNullOrEmpty((string?)selected?["secret"]) ? "Leave blank to keep stored secret" : "Secret";
+        UpdateVaultFields();
         VaultUser.Text = (string?)selected?["username"] ?? "";
         VaultUrl.Text = (string?)selected?["url"] ?? "";
     }
@@ -475,7 +476,8 @@ public partial class MainPage : ContentPage
 
     private void BuildVaultEditor(string heading, JsonObject data)
     {
-        var current = VaultEntries.SelectedItem is null ? null : Find(profile.ReadVault(), "entries", VaultEntries.SelectedItem);
+        var vault = profile.ReadVault();
+        var current = VaultEntries.SelectedItem is null ? null : Find(vault, "entries", VaultEntries.SelectedItem);
         FillVaultFields(current);
         if (current is null)
             VaultKind.SelectedIndex = 0;
@@ -486,10 +488,11 @@ public partial class MainPage : ContentPage
         VaultOwner.SelectedItem = choices.Find(choice => choice.Id == owner) ?? choices[0];
         VaultSecret.IsPassword = true;
         VaultSecret.Text = (string?)current?["secret"] ?? "";
+        VaultEditMessage.Text = "";
+        FillTemplateFields(current, vault);
         VaultDeleteButton.IsVisible = current is not null;
         VaultPanel.Children.Remove(VaultEditor);
         VaultEditor.IsVisible = true;
-        VaultEditMessage.Text = "";
         ShowDialog(heading, VaultEditor);
         VaultLabel.Focus();
     }
@@ -565,10 +568,15 @@ public partial class MainPage : ContentPage
         VaultEntries, profile.ReadVault, profile.SaveVault, "entries", "label", VaultLabel.Text,
         item =>
         {
-            item["kind"] = VaultKind.SelectedIndex < 0 ? "other" : VaultKinds[VaultKind.SelectedIndex];
+            var changedKind = Field(item, "kind") != SelectedVaultKind;
+            var fields = VaultFields(SelectedVaultKind);
+            item["kind"] = SelectedVaultKind;
             item["projectId"] = (VaultOwner.SelectedItem as Choice)?.Id ?? "";
-            item["username"] = VaultUser.Text?.Trim() ?? "";
-            item["url"] = VaultUrl.Text?.Trim() ?? "";
+            SaveTemplateFields(item);
+            if (fields.User != null) item["username"] = VaultUser.Text?.Trim() ?? "";
+            else if (changedKind) item.Remove("username");
+            if (fields.Address != null) item["url"] = VaultUrl.Text?.Trim() ?? "";
+            else if (changedKind) item.Remove("url");
             if ((string?)item["kind"] != "db")
                 item.Remove("envName");
             item["createdAt"] ??= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

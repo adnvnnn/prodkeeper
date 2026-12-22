@@ -240,6 +240,24 @@ public partial class MainPage
         VaultRows.Children.Add(Toolbar(description,
             ActionButton("+ New item", () => OnNewVault(null, EventArgs.Empty), "PrimaryButton")));
         var projects = Records(snapshot ?? profile.ReadProjects(), "projects").ToLookup(project => Field(project, "id"));
+        foreach (var project in projects.SelectMany(group => group))
+        {
+            var ownerId = Field(project, "id");
+            if (projectId != null && projectId != ownerId) continue;
+            foreach (var old in Records(project, "smsTemplates"))
+            {
+                var template = old.DeepClone().AsObject();
+                VaultRows.Children.Add(ActionButton("Copy to Vault · " + Field(template, "name"), () =>
+                {
+                    VaultEntries.SelectedIndex = -1;
+                    BuildVaultEditor("New template", profile.ReadProjects());
+                    VaultKind.SelectedIndex = Array.IndexOf(VaultKinds, "template");
+                    VaultOwner.SelectedItem = VaultOwner.ItemsSource.Cast<Choice>().First(c => c.Id == ownerId);
+                    VaultLabel.Text = Field(template, "name");
+                    FillTemplateFields(template, profile.ReadVault());
+                }, "NavButton"));
+            }
+        }
         var rows = new VerticalStackLayout();
         var pending = new Queue<Action>();
         foreach (var item in Records(profile.ReadVault(), "entries"))
@@ -250,10 +268,12 @@ public partial class MainPage
                 continue;
             var category = Array.IndexOf(VaultKinds, Field(item, "kind"));
             var kind = category >= 0 ? (string)VaultKind.ItemsSource[category]! : "Other";
-            var caption = string.Join("  ·  ", new[] { kind, owner is null ? "Global" : Field(owner, "name"), Field(item, "username"), Field(item, "url") }
+            var fields = VaultFields(Field(item, "kind"));
+            var caption = string.Join("  ·  ", new[] { kind, owner is null ? "Global" : Field(owner, "name"),
+                fields.User == null ? "" : Field(item, "username"), fields.Address == null ? "" : Field(item, "url") }
                 .Where(text => text.Length != 0));
             var label = Field(item, "label");
-            var hasSecret = Field(item, "secret").Length > 0;
+            var hasSecret = VaultSecretValue(item).Length > 0;
             pending.Enqueue(() => AddEntry(id, label, caption, hasSecret));
         }
         if (pending.Count == 0)
@@ -261,6 +281,13 @@ public partial class MainPage
         var panel = Panel(rows, new Thickness(16));
         VaultRows.Children.Add(panel);
         RenderRows(pending, () => panel.Parent == VaultRows);
+
+        void EditItem(string id)
+        {
+            if (VaultEntries.ItemsSource is List<Choice> choices)
+                VaultEntries.SelectedItem = choices.Find(choice => choice.Id == id);
+            ShowVaultEditor("Edit item");
+        }
 
         void AddEntry(string id, string label, string caption, bool hasSecret)
         {
@@ -312,12 +339,7 @@ public partial class MainPage
                 ToolTipProperties.SetText(copy, "Copy secret");
                 row.Add(copy, 3);
             }
-            row.Add(ActionButton("Edit", () =>
-            {
-                if (VaultEntries.ItemsSource is List<Choice> choices)
-                    VaultEntries.SelectedItem = choices.Find(choice => choice.Id == id);
-                ShowVaultEditor("Edit item");
-            }, "NavButton"), 4);
+            row.Add(ActionButton("Edit", () => EditItem(id), "NavButton"), 4);
             if (rows.Children.Count > 0)
                 rows.Children.Add(Divider());
             rows.Children.Add(row);
@@ -325,5 +347,6 @@ public partial class MainPage
     }
 
     private string? ReadVaultSecret(string id) =>
-        (string?)Records(profile.ReadVault(), "entries").FirstOrDefault(item => Field(item, "id") == id)?["secret"];
+        Records(profile.ReadVault(), "entries").FirstOrDefault(item => Field(item, "id") == id) is { } item
+            ? VaultSecretValue(item) : null;
 }

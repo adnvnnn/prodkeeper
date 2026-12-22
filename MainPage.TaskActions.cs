@@ -166,6 +166,7 @@ public partial class MainPage
         cancelEditor = null;
         if (profile.IsUnlocked) cancel?.Invoke();
         VaultSecret.Text = "";
+        ClearTemplateFields();
     }
 
     private void OnDialogDismiss(object? sender, TappedEventArgs e)

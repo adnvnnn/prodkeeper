@@ -133,6 +133,10 @@
                                 <Grid x:Name="VaultSecretRow">
                                     <Entry x:Name="VaultSecret" Placeholder="Secret" IsPassword="True" />
                                 </Grid>
+                                <VerticalStackLayout x:Name="TemplateFields" IsVisible="False" Spacing="12">
+                                    <Entry x:Name="TemplateCode" Placeholder="Template ID" IsSpellCheckEnabled="False" />
+                                    <Entry x:Name="TemplateParameters" Placeholder="Parameters" />
+                                </VerticalStackLayout>
                                 <Label x:Name="VaultEditMessage" Style="{StaticResource DialogMessage}" />
                                 <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="0,8,0,0">
                                     <Button x:Name="VaultDeleteButton" Text="Delete" Style="{StaticResource DialogDelete}" Clicked="OnDeleteVault" />
