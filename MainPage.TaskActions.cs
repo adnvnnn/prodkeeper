@@ -114,6 +114,8 @@ public partial class MainPage
     private void ShowDialog(string title, params View[] controls)
     {
         CancelPendingView();
+        DialogCard.MaximumWidthRequest = controls.Contains(ProjectEditor) || controls.Contains(VaultEditor) ? 480
+            : controls.FirstOrDefault() is Entry ? 520 : 660;
         PositionDialog(Width, Height);
         DialogTitle.Text = title;
         DialogBody.Children.Clear();
@@ -213,12 +215,18 @@ public partial class MainPage
         SemanticProperties.SetDescription(blocked, "Blocked");
         status.SelectedIndexChanged += (_, _) => blocked.IsEnabled = status.SelectedIndex == 2;
         var extra = new List<View>();
-        var message = Caption("");
-        var save = new Button { Text = "Save", Style = Get("PrimaryButton") };
-        var buttons = new List<View> { ActionButton("Cancel", CloseDialog), save };
+        var message = new Label { Text = "", Style = Get("DialogMessage") };
+        var save = new Button { Text = "Save", Style = Get("DialogPrimary") };
+        var footer = new Grid
+        {
+            ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)],
+            ColumnSpacing = 8, Margin = new Thickness(0, 8, 0, 0)
+        };
+        footer.Add(ActionButton("Cancel", CloseDialog, "NavButton"), 1);
+        footer.Add(save, 2);
         if (task is not null)
         {
-            buttons.Insert(0, ActionButton("Delete", async () =>
+            footer.Add(ActionButton("Delete", async () =>
             {
                 if (!await DisplayAlertAsync("Delete task", "Delete this task?", "Delete", "Cancel") || !profile.IsUnlocked)
                     return;
@@ -244,7 +252,7 @@ public partial class MainPage
                         RenderTasks();
                 }
                 catch (Exception error) { message.Text = error.Message; }
-            }, "DangerButton"));
+            }, "DialogDelete"));
             if (Field(source, "repoPath").Length != 0 && Field(task, "status") != "done")
                 extra.Add(Actions(ActionButton("Start branch", async () =>
                 {
@@ -296,7 +304,7 @@ public partial class MainPage
         var heading = task is null ? "New task" : $"T-{Field(task, "num")} · Edit task";
         ShowDialog(heading, [title, DialogPair(project, status), DialogPair(priority, estimate),
             Actions(blocked, Caption("Blocked · waiting on CI, a review or someone else")), ..extra,
-            message, Actions(buttons.ToArray())]);
+            message, footer]);
         title.Focus();
     }
 
@@ -377,7 +385,8 @@ public partial class MainPage
         }
         quick.Completed += (_, _) => Add();
         ShowDialog("Quick add to backlog", quick, feedback,
-            Actions(ActionButton("Add", Add, "PrimaryButton"), ActionButton("Done", CloseDialog)));
+            new HorizontalStackLayout { HorizontalOptions = LayoutOptions.End, Spacing = 8,
+                Children = { ActionButton("Done", CloseDialog, "NavButton"), ActionButton("Add", Add, "DialogPrimary") } });
         quick.Dispatcher.Dispatch(() => quick.Focus());
     }
 }

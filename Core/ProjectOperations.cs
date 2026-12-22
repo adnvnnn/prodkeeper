@@ -98,7 +98,6 @@ public sealed class ProjectOperations
         var cwd = Text(settings, "cwd");
         if (cwd.Length == 0)
             cwd = Text(project, "repoPath");
-        var environment = ReadEnvironment(settings, vault, Text(project, "id"));
         var command = Text(settings, "command");
         var shell = Text(settings, "shell", "cmd");
         if (kind == "database-test")
@@ -139,6 +138,9 @@ public sealed class ProjectOperations
                 """;
             return new(await RunSqlAsync(database, sql, output, token));
         }
+        var environment = kind == "backup" && Text(settings, "type") != "command"
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            : ReadEnvironment(settings, vault, Text(project, "id"));
         if (kind == "dbupdate")
         {
             var backupId = Text(settings, "backupId");
@@ -484,6 +486,13 @@ public sealed class ProjectOperations
         foreach (var value in values)
         {
             yield return value;
+            if (value.Contains("://", StringComparison.Ordinal) && Uri.TryCreate(value, UriKind.Absolute, out var uri)
+                && uri.UserInfo.IndexOf(':') is >= 0 and var separator)
+            {
+                var passwordPart = uri.UserInfo[(separator + 1)..];
+                yield return passwordPart;
+                yield return Uri.UnescapeDataString(passwordPart);
+            }
             // Tools sometimes print just the password from a connection string.
             if (!value.Contains('='))
                 continue;
@@ -578,7 +587,7 @@ public sealed class ProjectOperations
         return RunProcessAsync(options, [database.Password], output, token);
     }
 
-    private static JsonObject DatabaseEntry(JsonObject settings, JsonObject vault, string projectId)
+    internal static JsonObject DatabaseEntry(JsonObject settings, JsonObject vault, string projectId)
     {
         var id = Text(settings, "dbId");
         var entry = Entries(vault).FirstOrDefault(item =>
@@ -608,17 +617,33 @@ public sealed class ProjectOperations
         if (database.Length != 0)
         {
             var entry = DatabaseEntry(settings, vault, projectId);
-            var name = Text(entry, "envName");
-            if (name.Length == 0)
-                name = "ConnectionStrings__Default";
-            ValidateDatabaseVariable(name);
-            environment[name] = Text(entry, "secret");
+            var name = DatabaseVariable(settings, entry);
+            if (!environment.TryAdd(name, Text(entry, "secret")))
+                throw new InvalidOperationException("The database variable is already defined in Environment variables.");
         }
         return environment;
     }
 
+    // Older operations inherit the previous name until saved with an explicit mapping.
+    internal static string LegacyDatabaseVariable(JsonObject settings, JsonObject entry)
+    {
+        var legacy = Text(entry, "envName");
+        return legacy.Length == 0 && !settings.ContainsKey("dbVariable") ? "ConnectionStrings__Default" : legacy;
+    }
+
+    internal static string DatabaseVariable(JsonObject settings, JsonObject entry)
+    {
+        var name = Text(settings, "dbVariable");
+        if (name.Length == 0)
+            name = LegacyDatabaseVariable(settings, entry);
+        ValidateDatabaseVariable(name);
+        return name;
+    }
+
     internal static void ValidateDatabaseVariable(string name)
     {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new InvalidOperationException("Enter the database environment variable your command reads.");
         if (!Regex.IsMatch(name, @"\A[A-Za-z_][A-Za-z0-9_]*\z"))
             throw new InvalidOperationException("Use letters, digits and underscores for the variable name. Do not start with a digit.");
     }

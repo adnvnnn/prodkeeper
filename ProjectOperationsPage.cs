@@ -30,6 +30,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         ["keyword"] = "Required response text", ["command"] = "Command", ["shell"] = "Shell (cmd or powershell)",
         ["cwd"] = "Working directory (defaults to repository)", ["envSpec"] = "Environment variables",
         ["dbId"] = "Database from Vault", ["type"] = "Backup type (folder, command, or database)",
+        ["dbVariable"] = "Database environment variable",
         ["source"] = "Source directory", ["destDir"] = "Destination directory", ["exclude"] = "Excluded patterns",
         ["restoreFile"] = "Backup file (.bak)", ["backupId"] = "Pre-update backup", ["keep"] = "Copies to keep (0 keeps all)", ["branch"] = "Required Git branch",
         ["strategy"] = "Strategy (direct, rolling, or canary)", ["envId"] = "Environment",
@@ -130,8 +131,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         }
         else
         {
-            save.Style = WorkspaceStyle.Get("PrimaryButton");
-            var editor = WorkspaceStyle.Stack(form, WorkspaceStyle.Actions(save));
+            var editor = WorkspaceStyle.Stack(form, WorkspaceStyle.DialogAction(save));
             void Configure(bool create)
             {
                 if (active is not null) return;
@@ -201,9 +201,10 @@ public sealed class ProjectOperationsPage : WorkspaceView
             var value = ProjectOperations.Text(settings, field);
             View input = field switch
             {
+                "envSpec" => new Editor { Text = value, Placeholder = "NAME=value or NAME=@VaultLabel, one per line", AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 65 },
                 _ when ToggleFields.Contains(field) => new Switch { IsToggled = settings[field]?.GetValue<bool>() == true },
                 "dbId" or "envId" or "backupId" or "publishId" or "dbUpdateId" => ReferencePicker(project, field, value),
-                "command" or "planCommand" or "headers" or "envSpec" => new Editor { Text = value, AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 65 },
+                "command" or "planCommand" or "headers" => new Editor { Text = value, AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 65 },
                 _ => new Entry { Text = value }
             };
             var group = new VerticalStackLayout
@@ -214,7 +215,50 @@ public sealed class ProjectOperationsPage : WorkspaceView
             FlexLayout.SetBasis(group, new FlexBasis(input is Editor ? 1f : .49f, true));
             form.Children.Add(group);
             controls.Add(field, input);
+            if (field == "dbId" && Current.Fields.Contains("envSpec"))
+                AddDatabaseVariable(settings, (Picker)input);
         }
+    }
+
+    private void AddDatabaseVariable(JsonObject settings, Picker database)
+    {
+        var type = controls.GetValueOrDefault("type") as Entry;
+        var original = ProjectOperations.Text(settings, "dbId");
+        var variable = new Entry
+        {
+            Text = ProjectOperations.Text(settings, "dbVariable"),
+            Placeholder = "e.g. DATABASE_URL",
+            IsSpellCheckEnabled = false, IsTextPredictionEnabled = false
+        };
+        if (original.Length > 0 && variable.Text.Length == 0)
+        {
+            var entry = (profile.ReadVault()["entries"] as JsonArray)?.OfType<JsonObject>()
+                .FirstOrDefault(item => ProjectOperations.Text(item, "id") == original);
+            if (entry != null)
+                variable.Text = ProjectOperations.LegacyDatabaseVariable(settings, entry);
+        }
+        var group = new VerticalStackLayout
+        {
+            Spacing = 5, Margin = new Thickness(0, 0, 0, 12), MinimumWidthRequest = 205,
+            Children = { new Label { Text = Labels["dbVariable"] }, variable }
+        };
+        FlexLayout.SetBasis(group, new FlexBasis(.49f, true));
+        form.Children.Add(group);
+        controls.Add("dbVariable", variable);
+        void Update() => group.IsVisible = database.SelectedItem is Choice { Id.Length: > 0 }
+            && (type == null || type.Text?.Trim() == "command");
+        var previous = original;
+        database.SelectedIndexChanged += (_, _) =>
+        {
+            var selected = (database.SelectedItem as Choice)?.Id ?? "";
+            if (selected != previous)
+                variable.Text = "";
+            previous = selected;
+            Update();
+        };
+        if (type != null)
+            type.TextChanged += (_, _) => Update();
+        Update();
     }
 
     private Picker ReferencePicker(JsonObject project, string field, string selected)
@@ -293,6 +337,17 @@ public sealed class ProjectOperationsPage : WorkspaceView
                     settings[field] = text?.Trim() ?? "";
             }
 
+            if (controls.ContainsKey("dbVariable"))
+            {
+                var id = ProjectOperations.Text(settings, "dbId");
+                if (id.Length == 0 || Current.Kind == "backup" && ProjectOperations.Text(settings, "type") != "command")
+                    settings["dbVariable"] = "";
+                else
+                {
+                    ProjectOperations.DatabaseEntry(settings, profile.ReadVault(), projectId);
+                    ProjectOperations.ValidateDatabaseVariable(ProjectOperations.Text(settings, "dbVariable"));
+                }
+            }
             if (IsCollection && ProjectOperations.Text(settings, "name").Length == 0)
                 throw new InvalidOperationException("Enter a configuration name.");
             profile.SaveProjects(data);

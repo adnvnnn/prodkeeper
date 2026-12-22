@@ -37,6 +37,14 @@ internal static class WorkspaceStyle
         return content;
     }
 
+    internal static Button DialogAction(Button button)
+    {
+        button.Style = Get("DialogPrimary");
+        button.HorizontalOptions = LayoutOptions.End;
+        button.Margin = new Thickness(0, 8, 0, 0);
+        return button;
+    }
+
     internal static FlexLayout Actions(params View[] controls)
     {
         var actions = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, AlignItems = Microsoft.Maui.Layouts.FlexAlignItems.Center };

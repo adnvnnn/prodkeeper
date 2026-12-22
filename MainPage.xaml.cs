@@ -26,8 +26,6 @@ public partial class MainPage : ContentPage
         BuildNavigation();
         this.previousProfile = previousProfile;
         VaultKind.ItemsSource = new[] { "Server / SSH", "Database", "API key / token", "Environment variable", "Panel / website", "Other" };
-        VaultKind.SelectedIndexChanged += (_, _) =>
-            VaultVariableRow.IsVisible = VaultKind.SelectedIndex == Array.IndexOf(VaultKinds, "db");
         VaultKind.SelectedIndex = VaultKinds.Length - 1;
         ProjectPriorityInput.ItemsSource = new[] { "Low", "Normal", "High" };
         InitializeNotifications();
@@ -433,7 +431,6 @@ public partial class MainPage : ContentPage
         VaultSecret.Placeholder = !string.IsNullOrEmpty((string?)selected?["secret"]) ? "Leave blank to keep stored secret" : "Secret";
         VaultUser.Text = (string?)selected?["username"] ?? "";
         VaultUrl.Text = (string?)selected?["url"] ?? "";
-        VaultVariable.Text = (string?)selected?["envName"] ?? "";
     }
 
     private Choice? editingProject;
@@ -572,13 +569,7 @@ public partial class MainPage : ContentPage
             item["projectId"] = (VaultOwner.SelectedItem as Choice)?.Id ?? "";
             item["username"] = VaultUser.Text?.Trim() ?? "";
             item["url"] = VaultUrl.Text?.Trim() ?? "";
-            var variable = VaultVariable.Text?.Trim();
-            if ((string?)item["kind"] == "db" && !string.IsNullOrEmpty(variable))
-            {
-                ProjectOperations.ValidateDatabaseVariable(variable);
-                item["envName"] = variable;
-            }
-            else
+            if ((string?)item["kind"] != "db")
                 item.Remove("envName");
             item["createdAt"] ??= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             if (!string.IsNullOrEmpty(VaultSecret.Text))

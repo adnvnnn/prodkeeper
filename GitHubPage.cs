@@ -59,10 +59,9 @@ public sealed class GitHubPage : WorkspaceView
         action.SelectedIndex = 0;
         run.Clicked += OnRun;
 
-        run.Style = WorkspaceStyle.Get("PrimaryButton");
-        var settings = WorkspaceStyle.Stack(repository, token, WorkspaceStyle.Actions(save));
+        var settings = WorkspaceStyle.Stack(repository, token, WorkspaceStyle.DialogAction(save));
         var inputs = WorkspaceStyle.Stack(number, head, detail, title, body,
-            WorkspaceStyle.Actions(option, optionText), WorkspaceStyle.Actions(run));
+            WorkspaceStyle.Actions(option, optionText), WorkspaceStyle.DialogAction(run));
         var configure = CommandButton("Repository settings", () =>
         {
             var previousName = repository.Text;

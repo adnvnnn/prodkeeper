@@ -34,10 +34,9 @@ public sealed class FeatureFlagsPage : WorkspaceView
         RefreshFlags();
 
         var save = Button("Save flag", (_, _) => Save());
-        save.Style = WorkspaceStyle.Get("PrimaryButton");
         var editor = WorkspaceStyle.Stack(key, description, kind, variants, environments,
-            WorkspaceStyle.Actions(new Label { Text = "Enabled" }, enabled), percent, WorkspaceStyle.Actions(save));
-        var export = WorkspaceStyle.Stack(path, WorkspaceStyle.Actions(Button("Write JSON files", Write)));
+            WorkspaceStyle.Actions(new Label { Text = "Enabled" }, enabled), percent, WorkspaceStyle.DialogAction(save));
+        var export = WorkspaceStyle.Stack(path, WorkspaceStyle.DialogAction(Button("Write JSON files", Write)));
         void OpenFlag(bool create)
         {
             var previous = flags.SelectedItem;
