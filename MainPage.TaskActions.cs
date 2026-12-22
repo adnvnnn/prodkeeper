@@ -367,7 +367,7 @@ public partial class MainPage
     private void QuickAddTask(string projectId)
     {
         var quick = new Entry { Placeholder = "Add to backlog…" };
-        var feedback = Caption("");
+        var feedback = new Label { Text = "", Style = Get("DialogMessage") };
         void Add()
         {
             var text = quick.Text?.Trim() ?? "";
@@ -378,7 +378,7 @@ public partial class MainPage
                 SaveTask(projectId, null, projectId, text, "backlog", 1, 0, false, "");
                 RenderTasks();
                 quick.Text = "";
-                feedback.Text = "Added to backlog.";
+                feedback.Text = "";
                 quick.Focus();
             }
             catch (Exception error) { feedback.Text = error.Message; }

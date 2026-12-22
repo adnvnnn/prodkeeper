@@ -8,7 +8,7 @@ public partial class MainPage : ContentPage
     private readonly EncryptedProfile profile;
     private readonly string? previousProfile;
     private string section = "Projects";
-    private static readonly string[] VaultKinds = ["server", "db", "api", "env", "web", "other"];
+    private static readonly string[] VaultKinds = ["server", "db", "api", "web", "other"];
     private static readonly string[] TaskStates = ["backlog", "todo", "doing", "done"];
 
     public MainPage(EncryptedProfile profile, string? previousProfile)
@@ -25,7 +25,7 @@ public partial class MainPage : ContentPage
         this.profile = profile;
         BuildNavigation();
         this.previousProfile = previousProfile;
-        VaultKind.ItemsSource = new[] { "Server / SSH", "Database", "API key / token", "Environment variable", "Panel / website", "Other" };
+        VaultKind.ItemsSource = new[] { "Server / SSH", "Database", "API key / token", "Panel / website", "Other" };
         VaultKind.SelectedIndex = VaultKinds.Length - 1;
         ProjectPriorityInput.ItemsSource = new[] { "Low", "Normal", "High" };
         InitializeNotifications();
@@ -615,7 +615,7 @@ public partial class MainPage : ContentPage
             {
                 RenderVault();
             }
-            Status.Text = "Saved.";
+            Status.Text = "";
         }
         catch (Exception error)
         {
@@ -642,7 +642,7 @@ public partial class MainPage : ContentPage
                 RemoveDatabaseConfigurations(choice.Id);
             CloseDialog();
             RenderVault();
-            Status.Text = "Deleted.";
+            Status.Text = "";
         }
         catch (Exception error) { VaultEditMessage.Text = error.Message; }
     }

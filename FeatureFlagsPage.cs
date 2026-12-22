@@ -139,7 +139,7 @@ public sealed class FeatureFlagsPage : WorkspaceView
             profile.SaveProjects(data);
             RefreshFlags(ProjectOperations.Text(flag, "id"));
             FinishEdit();
-            status.Text = "Flag saved.";
+            status.Text = "";
         }
         catch (Exception error) { ShowError(error); }
     }

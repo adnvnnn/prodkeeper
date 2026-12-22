@@ -113,7 +113,7 @@ public sealed class SprintsPage : WorkspaceView
             profile.SaveProjects(data);
             Refresh();
             (Host as MainPage)?.SyncAlerts();
-            status.Text = "Sprint started.";
+            status.Text = "";
         }
         catch (Exception error) { status.Text = error.Message; }
     }
@@ -166,7 +166,7 @@ public sealed class SprintsPage : WorkspaceView
             profile.SaveProjects(data);
             Refresh();
             (Host as MainPage)?.SyncAlerts();
-            status.Text = "Sprint closed.";
+            status.Text = "";
         }
         catch (Exception error) { status.Text = error.Message; }
     }

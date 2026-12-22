@@ -111,7 +111,7 @@ public sealed class GitHubPage : WorkspaceView
             settings["tokenId"] = (token.SelectedItem as TokenChoice)?.Id ?? "";
             profile.SaveProjects(data);
             FinishEdit();
-            output.Text = "Repository settings saved.";
+            output.Text = "";
         }
         catch (Exception error) { ShowError(error); }
     }

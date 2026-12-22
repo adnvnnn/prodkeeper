@@ -106,7 +106,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 }
                 profile.SaveProjects(data);
                 RefreshItems();
-                output.Text = "Configuration deleted.";
+                output.Text = "";
                 (Host as MainPage)?.SyncAlerts();
             }
             catch (Exception error) { output.Text = error.Message; }
@@ -353,7 +353,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
             profile.SaveProjects(data);
             RefreshItems(ProjectOperations.Text(settings, "id"));
             FinishEdit();
-            output.Text = "Configuration saved.";
+            output.Text = "";
         }
         catch (Exception error) { ShowError(error); }
     }
