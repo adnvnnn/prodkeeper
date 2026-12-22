@@ -7,10 +7,9 @@ namespace ProdKeeper;
 public sealed class ReportsPage : WorkspaceView
 {
     private readonly Picker project = new() { WidthRequest = 180 };
-    private readonly DatePicker start = new() { Date = DateTime.Today.AddDays(-29) };
-    private readonly DatePicker end = new() { Date = DateTime.Today };
+    private readonly DatePicker start = DateField(DateTime.Today.AddDays(-29));
+    private readonly DatePicker end = DateField(DateTime.Today);
     private readonly VerticalStackLayout results = new() { Spacing = 14 };
-    private string summary = "";
 
     public ReportsPage(ContentPage host, EncryptedProfile profile, JsonObject? snapshot = null,
         ActivityReport.Report? initial = null) : base(host)
@@ -34,35 +33,35 @@ public sealed class ReportsPage : WorkspaceView
             var id = (project.SelectedItem as Choice)?.Id;
             ((MainPage)Host).LoadReport(id, first, last, (_, report) => Render(report, first, last));
         };
-        var copy = new Button { Text = "Copy summary" };
-        copy.Clicked += async (_, _) => await Clipboard.Default.SetTextAsync(summary);
-        Content = WorkspaceStyle.Stack(
-            WorkspaceStyle.Toolbar(WorkspaceStyle.Actions(
-                project,
-                new HorizontalStackLayout { Spacing = 8, Children = { new Label { Text = "From", VerticalOptions = LayoutOptions.Center }, start } },
-                new HorizontalStackLayout { Spacing = 8, Children = { new Label { Text = "To", VerticalOptions = LayoutOptions.Center }, end } }),
-                new HorizontalStackLayout { Spacing = 8, Children = { copy, refresh } }),
-            results);
+        SemanticProperties.SetDescription(project, "Project");
+        SemanticProperties.SetDescription(start, "From");
+        SemanticProperties.SetDescription(end, "To");
+        var range = new HorizontalStackLayout
+        {
+            Spacing = 6,
+            Children = { start, new Label { Text = "→", FontSize = 16 }, end }
+        };
+        var filters = WorkspaceStyle.Actions(project, range);
+        var toolbar = WorkspaceStyle.Toolbar(filters, refresh);
+        Content = WorkspaceStyle.Stack(toolbar, results);
         var today = DateTime.Today;
         Render(initial ?? ActivityReport.Build(data, null, today.AddDays(-29), today), today.AddDays(-29), today);
     }
+
+    private static DatePicker DateField(DateTime date) => new()
+    {
+        Date = date, Format = "dd MMM yyyy", WidthRequest = 160, HeightRequest = 40
+    };
 
     private void Render(ActivityReport.Report report, DateTime first, DateTime last)
     {
         results.Children.Clear();
         try
         {
-            summary = report.Summary;
-            results.Children.Add(new Label { Text = $"{first:d} to {last:d} · compared with the previous period", FontSize = 12.5 });
-            var tiles = new List<View>();
-            foreach (var metric in report.Metrics)
-            {
-                var previous = $"Previous period {metric.Previous}";
-                var tile = WorkspaceStyle.Section(metric.Label, new Label { Text = metric.Current.ToString(), Style = WorkspaceStyle.Get("PageHeading") },
-                    new Label { Text = metric.Detail.Length == 0 ? previous : $"{previous} · {metric.Detail}", FontSize = 12 });
-                tiles.Add(tile);
-            }
-            results.Children.Add(WorkspaceStyle.AdaptiveGrid(tiles, 205));
+            var summary = WorkspaceStyle.Actions(report.Metrics.Select(MetricRow).ToArray());
+            summary.JustifyContent = Microsoft.Maui.Layouts.FlexJustify.SpaceAround;
+            SemanticProperties.SetDescription(summary, "Summary");
+            results.Children.Add(WorkspaceStyle.Panel(summary, new Thickness(8, 8, 0, 6)));
             var labels = report.Buckets.Select(bucket => bucket.Label).ToArray();
             var tasksChart = new ChartView(labels,
             [
@@ -82,15 +81,67 @@ public sealed class ReportsPage : WorkspaceView
             ]);
             results.Children.Add(WorkspaceStyle.Section("Operations",
                 Legend(("Deploy", 0), ("Database update", 1), ("Backup", 2), ("Publish", 3)), opsChart));
-            View[] completed = report.Completed.Count == 0 ? [new Label { Text = "No tasks completed in this period." }]
-                : report.Completed.Select(title => (View)new Label { Text = title }).ToArray();
-            results.Children.Add(WorkspaceStyle.Section("Completed tasks", completed));
+            var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
+            header.Add(new Label { Text = "Completed tasks", FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center });
+            if (report.Completed.Count > 0)
+            {
+                var copyTasks = new Button
+                {
+                    Text = "\uE8C8", FontFamily = "Segoe MDL2 Assets", FontSize = 13, Padding = 0,
+                    WidthRequest = 32, HeightRequest = 32, MinimumWidthRequest = 0, MinimumHeightRequest = 0,
+                    Style = WorkspaceStyle.Get("NavButton")
+                };
+                ToolTipProperties.SetText(copyTasks, "Copy completed tasks");
+                SemanticProperties.SetDescription(copyTasks, "Copy completed tasks");
+                copyTasks.Clicked += async (_, _) =>
+                    await Clipboard.Default.SetTextAsync(string.Join(Environment.NewLine, report.Completed));
+                header.Add(copyTasks, 1);
+            }
+            var list = new VerticalStackLayout { Spacing = 12 };
+            if (report.Completed.Count == 0)
+                list.Children.Add(new Label { Text = "No tasks completed in this period." });
+            else
+                foreach (var title in report.Completed)
+                    list.Children.Add(new Label { Text = title });
+            results.Children.Add(WorkspaceStyle.Panel(new VerticalStackLayout { Spacing = 12, Children = { header, list } },
+                new Thickness(16, 14)));
         }
         catch (Exception error)
         {
-            summary = "";
             results.Children.Add(new Label { Text = error.Message });
         }
+    }
+
+    private static View MetricRow(ActivityReport.Metric metric)
+    {
+        var change = metric.Previous == 0
+            ? (metric.Current == 0 ? 0 : 100)
+            : (int)Math.Round((metric.Current - metric.Previous) * 100d / metric.Previous, MidpointRounding.AwayFromZero);
+        var trend = new Label
+        {
+            Text = change > 0 ? $"▲ {change}%" : change < 0 ? $"▼ {-change}%" : "0%",
+            FontSize = 11,
+            IsVisible = change != 0,
+            VerticalOptions = LayoutOptions.Center
+        };
+        trend.SetAppThemeColor(Label.TextColorProperty,
+            change > 0 ? Color.FromArgb("#138A5A") : change < 0 ? Color.FromArgb("#D62C3B") : Color.FromArgb("#595959"),
+            change > 0 ? Color.FromArgb("#3ECF8E") : change < 0 ? Color.FromArgb("#F0525F") : Color.FromArgb("#B9B9B9"));
+        ToolTipProperties.SetText(trend, $"Previous period: {metric.Previous}");
+        var caption = new Label { Text = metric.Label, FontSize = 12, VerticalOptions = LayoutOptions.Center };
+        caption.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb("#595959"), Color.FromArgb("#B9B9B9"));
+        var values = new HorizontalStackLayout
+        {
+            Spacing = 5,
+            Children =
+            {
+                caption,
+                new Label { Text = metric.Current.ToString("N0"), FontSize = 13, FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center },
+                trend
+            }
+        };
+        FlexLayout.SetShrink(values, 0);
+        return values;
     }
 
     private static View Legend(params (string Name, int Slot)[] items)

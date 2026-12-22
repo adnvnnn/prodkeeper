@@ -75,15 +75,11 @@ public static class ActivityReport
         foreach (var (kind, label) in new[] { ("deploy", "Deploys"), ("backup", "Backups"), ("dbupdate", "Database updates"), ("publish", "Publishes") })
         {
             var related = runs.Where(item => ProjectOperations.Text(item, "k") == kind).ToArray();
-            var successes = related.Where(item => ProjectOperations.Text(item, "s") == "ok").ToArray();
             var total = CountWindow(related, "t", start, end);
-            var successful = CountWindow(successes, "t", start, end);
-            var rate = total == 0 ? "" : $"{successful * 100d / total:F1}% succeeded";
-            metrics.Add(new Metric(label, total, CountWindow(related, "t", previous, start), rate));
+            metrics.Add(new Metric(label, total, CountWindow(related, "t", previous, start)));
         }
         foreach (var metric in metrics)
-            text.AppendLine($"{metric.Label}: {metric.Current} (previous period {metric.Previous})" +
-                (metric.Detail.Length == 0 ? "" : $" · {metric.Detail}"));
+            text.AppendLine($"{metric.Label}: {metric.Current} (previous period {metric.Previous})");
         var healthCount = CountWindow(checks, "t", start, end);
         if (healthCount > 0)
         {
