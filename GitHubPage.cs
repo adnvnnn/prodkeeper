@@ -16,7 +16,10 @@ public sealed class GitHubPage : WorkspaceView
     private readonly string projectId;
     private readonly Entry repository = new() { Placeholder = "owner/name" };
     private readonly Picker token = new() { Title = "Vault token" };
-    private readonly Picker action = new() { Title = "GitHub action", ItemsSource = Actions };
+    private readonly Label repositoryName = new() { FontAttributes = FontAttributes.Bold, LineBreakMode = LineBreakMode.CharacterWrap };
+    private readonly Label resultTitle = new() { FontAttributes = FontAttributes.Bold, IsVisible = false };
+    private int selectedAction = -1;
+    private readonly Dictionary<int, (string? Number, string? Head, string? Detail, string? Title, string? Body, bool Option)> drafts = [];
     private readonly Entry number = new() { Keyboard = Keyboard.Numeric };
     private readonly Entry head = new();
     private readonly Entry detail = new();
@@ -57,16 +60,13 @@ public sealed class GitHubPage : WorkspaceView
         token.ItemsSource = choices;
         token.SelectedItem = choices.Find(choice => choice.Id == existingId);
         save.Clicked += (_, _) => Save();
-        action.ItemsSource = releases ? Actions[10..] : Actions[..10];
-        action.IsVisible = !releases;
-        action.SelectedIndexChanged += (_, _) => UpdateFields();
-        action.SelectedIndex = 0;
+        UpdateRepositoryName();
         run.Clicked += OnRun;
 
-        var settings = WorkspaceStyle.Stack(WorkspaceStyle.Field(repository, "GitHub repository"), WorkspaceStyle.Field(token), WorkspaceStyle.DialogAction(save));
+        var settings = WorkspaceStyle.Stack(WorkspaceStyle.Field(repository, "GitHub repository"), WorkspaceStyle.Field(token), EditorFooter(save));
         var inputs = WorkspaceStyle.Stack(WorkspaceStyle.Field(number, numberCaption), WorkspaceStyle.Field(head, headCaption),
             WorkspaceStyle.Field(detail, detailCaption), WorkspaceStyle.Field(title, "Title"), WorkspaceStyle.Field(body, bodyCaption),
-            WorkspaceStyle.Actions(option, optionText), WorkspaceStyle.DialogAction(run));
+            WorkspaceStyle.Actions(option, optionText), EditorFooter(run));
         void OpenSettings()
         {
             var previousName = repository.Text;
@@ -78,33 +78,81 @@ public sealed class GitHubPage : WorkspaceView
             });
         }
         var configure = CommandButton("Repository settings", OpenSettings);
-        var proceed = CommandButton(releases ? "Prepare release" : "Continue", () =>
+        void OpenAction(int index)
         {
-            if (active is not null || action.SelectedItem is not string command)
-                return;
+            if (active is not null) return;
             if (string.IsNullOrWhiteSpace(repository.Text))
             {
                 OpenSettings();
                 WorkspaceStyle.FieldError(repository, "Enter a GitHub repository as owner/name.");
                 return;
             }
-            if (number.IsVisible || head.IsVisible || detail.IsVisible || title.IsVisible || body.IsVisible)
+            if (selectedAction >= 0)
+                drafts[selectedAction] = (number.Text, head.Text, detail.Text, title.Text, body.Text, option.IsChecked);
+            selectedAction = index;
+            UpdateFields(index);
+            var original = drafts.GetValueOrDefault(index);
+            (number.Text, head.Text, detail.Text, title.Text, body.Text, option.IsChecked) = original;
+            if (index is 1 or 2)
             {
-                var original = (number.Text, head.Text, detail.Text, title.Text, body.Text, option.IsChecked);
-                Edit(command, inputs, () =>
-                    (number.Text, head.Text, detail.Text, title.Text, body.Text, option.IsChecked) = original);
-            }
-            else
                 OnRun(null, EventArgs.Empty);
-        });
-        proceed.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: run));
+                return;
+            }
+            run.Text = index == 0 ? "Show runs" : "Continue";
+            Edit(Actions[index], inputs, () =>
+                (number.Text, head.Text, detail.Text, title.Text, body.Text, option.IsChecked) = original);
+        }
+        Button ActionFor(int index, string? label = null)
+        {
+            var button = CommandButton(label ?? Actions[index], () => OpenAction(index));
+            if (index == 5) button.Style = WorkspaceStyle.Get("DangerButton");
+            button.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: run));
+            return button;
+        }
         configure.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: save));
-        proceed.Style = WorkspaceStyle.Get("PrimaryButton");
-        Content = WorkspaceStyle.Stack(
-            WorkspaceStyle.Section(releases ? "Publish GitHub release" : "GitHub Actions and pull requests",
-                WorkspaceStyle.Field(action), WorkspaceStyle.Actions(proceed, configure)),
-            WorkspaceStyle.Output(output));
+        var primary = ActionFor(releases ? 10 : 0, releases ? "Prepare release" : "Workflow runs");
+        primary.Style = WorkspaceStyle.Get("PrimaryButton");
+        var access = WorkspaceStyle.Caption("", 13);
+        access.SetBinding(Label.TextProperty, new Binding(nameof(Picker.SelectedItem), source: token));
+        var content = WorkspaceStyle.Stack(WorkspaceStyle.Toolbar(
+            new VerticalStackLayout { Spacing = 4, Children = { repositoryName, access } }, configure));
+        if (releases)
+        {
+            content.Add(WorkspaceStyle.Section("Publish GitHub release",
+                WorkspaceStyle.Caption("Prepare a release or prerelease from an existing Git tag. You can review the repository and tag before publishing."),
+                WorkspaceStyle.Divider(), WorkspaceStyle.Actions(primary)));
+        }
+        else
+        {
+            var workflows = WorkspaceStyle.Actions(primary, ActionFor(1, "List workflows"), ActionFor(6),
+                ActionFor(3), ActionFor(4), ActionFor(5));
+            var list = ActionFor(2, "View pull requests");
+            list.Style = WorkspaceStyle.Get("PrimaryButton");
+            var pulls = WorkspaceStyle.Actions(list, ActionFor(7), ActionFor(8), ActionFor(9));
+            Button[] tabs = [new() { Text = "Workflows" }, new() { Text = "Pull requests" }];
+            void Select(Button tab)
+            {
+                WorkspaceStyle.SelectTab(tabs, tab);
+                workflows.IsVisible = tab == tabs[0];
+                pulls.IsVisible = tab == tabs[1];
+                resultTitle.IsVisible = false;
+                output.Text = "";
+            }
+            foreach (var tab in tabs)
+            {
+                tab.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: run));
+                tab.Clicked += (_, _) => { if (workflows.IsVisible != (tab == tabs[0])) Select(tab); };
+            }
+            Select(tabs[0]);
+            content.Add(WorkspaceStyle.Section("", WorkspaceStyle.Tabs(tabs), WorkspaceStyle.Divider(), workflows, pulls));
+        }
+        content.Add(resultTitle);
+        content.Add(WorkspaceStyle.Output(output));
+        Content = content;
     }
+
+    private void UpdateRepositoryName() =>
+        repositoryName.Text = string.IsNullOrWhiteSpace(repository.Text) ? "No repository configured" : repository.Text.Trim();
 
     private JsonObject Project(JsonObject data) =>
         data["projects"]!.AsArray().OfType<JsonObject>().First(item => ProjectOperations.Text(item, "id") == projectId);
@@ -128,6 +176,10 @@ public sealed class GitHubPage : WorkspaceView
             settings["tokenId"] = (token.SelectedItem as TokenChoice)?.Id ?? "";
             profile.SaveProjects(data);
             FinishEdit();
+            UpdateRepositoryName();
+            drafts.Clear();
+            selectedAction = -1;
+            resultTitle.IsVisible = false;
             output.Text = "";
             ((MainPage)Host).ShowToast("GitHub settings saved.");
         }
@@ -147,9 +199,8 @@ public sealed class GitHubPage : WorkspaceView
         return entry is null ? "" : ProjectOperations.Text(entry, "secret");
     }
 
-    private void UpdateFields()
+    private void UpdateFields(int index)
     {
-        var index = Array.IndexOf(Actions, action.SelectedItem as string);
         number.IsVisible = index is >= 3 and <= 6 or 8 or 9;
         numberCaption.Text = index switch { 6 => "Workflow ID", 8 or 9 => "Pull request number", _ => "Run ID" };
         bodyCaption.Text = index switch { 8 => "Review comment", 10 => "Release notes", _ => "Description" };
@@ -202,21 +253,20 @@ public sealed class GitHubPage : WorkspaceView
 
     private async void OnRun(object? sender, EventArgs e)
     {
-        if (active is not null || action.SelectedItem is not string command)
+        if (active is not null || selectedAction < 0)
             return;
+        var index = selectedAction;
+        var command = Actions[index];
         void Report(string result, string status)
         {
             if (IsLoaded)
                 ((MainPage)Host).ShowToast($"GitHub · {command}: {result}", status);
         }
-        if (sender == run)
-        {
-            if (!ValidateInputs(Array.IndexOf(Actions, command))) return;
-            FinishEdit();
-        }
+        var editing = sender == run;
+        if (editing && !ValidateInputs(index)) return;
         using var request = new CancellationTokenSource();
         active = request;
-        run.IsEnabled = action.IsEnabled = save.IsEnabled = false;
+        run.IsEnabled = save.IsEnabled = false;
         try
         {
             var repo = repository.Text?.Trim() ?? "";
@@ -229,17 +279,33 @@ public sealed class GitHubPage : WorkspaceView
                     throw new InvalidOperationException("The selected vault token is unavailable.");
             }
             var api = new GitHubRepository(repo, secret);
-            var index = Array.IndexOf(Actions, command);
+
             var id = long.TryParse(number.Text, out var parsed) ? parsed : 0;
             var reference = head.Text?.Trim() ?? "";
             var argument = detail.Text?.Trim() ?? "";
             var name = title.Text?.Trim() ?? "";
             var notes = body.Text ?? "";
             var flag = option.IsChecked;
-            if (index >= 3 && !await ShowAlertAsync(command, $"Apply this action to {repo}?", "Continue", "Cancel"))
+            var target = index switch
+            {
+                10 => $"{repo} · {(flag ? "Prerelease" : "Release")} · {reference}",
+                6 => $"{repo} · Workflow {id} · {reference}",
+                7 => $"{repo} · {reference} → {argument}",
+                8 or 9 => $"{repo} · Pull request #{id}",
+                _ => $"{repo} · Run {id}"
+            };
+            if (index >= 3 && !await ShowAlertAsync(command, target, index == 10 ? "Publish" : "Continue", "Cancel"))
                 return;
             request.Token.ThrowIfCancellationRequested();
+            if (editing)
+            {
+                FinishEdit();
+                editing = false;
+            }
 
+            resultTitle.Text = command;
+            resultTitle.IsVisible = true;
+            WorkspaceStyle.SetOutput(output, "Loading…");
             var result = index switch
             {
                 0 => await api.RunsAsync(reference, request.Token),
@@ -262,23 +328,33 @@ public sealed class GitHubPage : WorkspaceView
                 9 when mergeFailed => "GitHub did not merge the pull request.",
                 _ => result?["html_url"]?.ToString() ?? "GitHub accepted the operation."
             }, mergeFailed);
+            if (!mergeFailed && index >= 3)
+            {
+                drafts.Remove(index);
+                selectedAction = -1;
+            }
             Report(mergeFailed ? "failed" : "success", mergeFailed ? "fail" : "ok");
         }
         catch (OperationCanceledException)
         {
+            resultTitle.Text = command;
+            resultTitle.IsVisible = true;
             WorkspaceStyle.SetOutput(output, request.IsCancellationRequested ? "GitHub request canceled." : "GitHub request timed out.",
                 !request.IsCancellationRequested);
             Report(request.IsCancellationRequested ? "canceled" : "timed out", request.IsCancellationRequested ? "cancel" : "fail");
         }
         catch (Exception error)
         {
+            if (editing) ShowError(error);
+            resultTitle.Text = command;
+            resultTitle.IsVisible = true;
             WorkspaceStyle.SetOutput(output, error.Message, failed: true);
             Report("failed", "fail");
         }
         finally
         {
             active = null;
-            run.IsEnabled = action.IsEnabled = save.IsEnabled = true;
+            run.IsEnabled = save.IsEnabled = true;
         }
     }
 
