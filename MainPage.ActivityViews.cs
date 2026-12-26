@@ -39,7 +39,7 @@ public partial class MainPage
                     current = value;
                     afterSave?.Invoke();
                 }
-                catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+                catch (Exception error) { ShowToast(error.Message, "fail"); }
             };
             return Field(label: key == "wip" ? "In-progress limit" : "Health checks", picker);
         }
@@ -64,7 +64,7 @@ public partial class MainPage
                 profile.SaveProjects(data);
                 ApplyTheme(value);
             }
-            catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+            catch (Exception error) { ShowToast(error.Message, "fail"); }
         };
         var limits = new[] { 0, 1, 2, 3, 4, 5, 6, 8 };
         var current = (int?)preferences?["wip"] ?? 3;
@@ -91,7 +91,7 @@ public partial class MainPage
                 profile.SaveProjects(data);
                 SyncAlerts();
             }
-            catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+            catch (Exception error) { ShowToast(error.Message, "fail"); }
         };
         var general = new Grid
         {
@@ -155,8 +155,9 @@ public partial class MainPage
                     .Select(item => item.DeepClone()).ToArray());
                 profile.SaveProjects(latest);
                 RenderHistory();
+                ShowToast("History cleared");
             }
-            catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+            catch (Exception error) { ShowToast(error.Message, "fail"); }
         }, "DangerButton");
         kind.WidthRequest = project.WidthRequest = 184;
         HistoryPanel.Children.Add(Toolbar(Actions(project, kind), clear));
@@ -203,7 +204,7 @@ public partial class MainPage
                     rows.Children.Add(Divider());
                 rows.Children.Add(detail);
             }
-            if (rows.Children.Count == 0)
+            if (matches.Length == 0)
                 rows.Children.Add(Caption(selectedKind.Id.Length > 0 || selectedProject.Id.Length > 0 ? "No operations match these filters." : "No operations recorded yet."));
         }
 
@@ -263,7 +264,7 @@ public partial class MainPage
             pending.Enqueue(() => AddEntry(id, label, caption, hasSecret));
         }
         if (pending.Count == 0)
-            rows.Children.Add(Caption("No vault entries"));
+            rows.Children.Add(Caption("No vault entries yet. Select New item to add one."));
         var panel = Panel(rows, new Thickness(16));
         VaultRows.Children.Add(panel);
         RenderRows(pending, () => panel.Parent == VaultRows);
@@ -309,7 +310,7 @@ public partial class MainPage
                         if (current == revision)
                             value.Text = mask;
                     }
-                    catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+                    catch (Exception) { ShowToast("Could not access the vault item.", "fail"); }
                 }, "NavButton");
                 ToolTipProperties.SetText(reveal, "Show or hide secret");
                 row.Add(reveal, 2);
@@ -318,9 +319,12 @@ public partial class MainPage
                     try
                     {
                         if (profile.IsUnlocked && ReadVaultSecret(id) is { } secret)
+                        {
                             await Clipboard.Default.SetTextAsync(secret);
+                            ShowToast("Copied to clipboard");
+                        }
                     }
-                    catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+                    catch (Exception) { ShowToast("Could not access the vault item.", "fail"); }
                 }, "NavButton");
                 ToolTipProperties.SetText(copy, "Copy secret");
                 row.Add(copy, 3);

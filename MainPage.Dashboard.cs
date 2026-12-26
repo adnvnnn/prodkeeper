@@ -80,7 +80,7 @@ public partial class MainPage
             var count = Caption(summary, 12);
             count.VerticalOptions = LayoutOptions.Center;
             if (key == "status")
-                count.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb("#B62332"), Color.FromArgb("#FF8088"));
+                ApplyStatusColor(count, Label.TextColorProperty, "fail");
             content.Add(count, 2);
         }
         card.Add(content);
