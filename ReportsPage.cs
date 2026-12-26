@@ -9,7 +9,7 @@ public sealed class ReportsPage : WorkspaceView
     private readonly Picker project = new() { WidthRequest = 180 };
     private readonly DatePicker start = DateField(DateTime.Today.AddDays(-29));
     private readonly DatePicker end = DateField(DateTime.Today);
-    private readonly VerticalStackLayout results = new() { Spacing = 14 };
+    private readonly VerticalStackLayout results = new() { Spacing = 12 };
 
     public ReportsPage(ContentPage host, EncryptedProfile profile, JsonObject? snapshot = null,
         ActivityReport.Report? initial = null) : base(host)
@@ -20,7 +20,7 @@ public sealed class ReportsPage : WorkspaceView
             .Select(item => new Choice(ProjectOperations.Text(item, "id"), ProjectOperations.Text(item, "name"))));
         if (choices.Count == 1)
         {
-            Content = WorkspaceStyle.Section("Add a project first", new Label { Text = "Reports are built from your tasks and operation history." });
+            Content = WorkspaceStyle.Section("No projects yet", WorkspaceStyle.Caption("Add a project to report on tasks and operation history."));
             return;
         }
         project.ItemsSource = choices;
@@ -44,7 +44,7 @@ public sealed class ReportsPage : WorkspaceView
         start.DateSelected += (_, _) => WorkspaceStyle.ClearFieldError(end);
         var range = new HorizontalStackLayout
         {
-            Spacing = 6,
+            Spacing = 8,
             Children = { start, new Label { Text = "→", FontSize = 16 },
                 new VerticalStackLayout { WidthRequest = 160, Children = { end } } }
         };
@@ -106,7 +106,7 @@ public sealed class ReportsPage : WorkspaceView
             }
             var list = new VerticalStackLayout { Spacing = 12 };
             if (report.Completed.Count == 0)
-                list.Children.Add(new Label { Text = "No tasks completed in this period." });
+                list.Children.Add(WorkspaceStyle.Caption("No tasks completed in this period."));
             else
                 foreach (var title in report.Completed)
                     list.Children.Add(new Label { Text = title });
@@ -131,12 +131,10 @@ public sealed class ReportsPage : WorkspaceView
             IsVisible = change != 0,
             VerticalOptions = LayoutOptions.Center
         };
-        trend.SetAppThemeColor(Label.TextColorProperty,
-            change > 0 ? Color.FromArgb("#138A5A") : change < 0 ? Color.FromArgb("#D62C3B") : Color.FromArgb("#595959"),
-            change > 0 ? Color.FromArgb("#3ECF8E") : change < 0 ? Color.FromArgb("#F0525F") : Color.FromArgb("#B9B9B9"));
+        WorkspaceStyle.ApplyStatusColor(trend, Label.TextColorProperty, change > 0 ? "ok" : "fail");
         ToolTipProperties.SetText(trend, $"Previous period: {metric.Previous}");
-        var caption = new Label { Text = metric.Label, FontSize = 12, VerticalOptions = LayoutOptions.Center };
-        caption.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb("#595959"), Color.FromArgb("#B9B9B9"));
+        var caption = WorkspaceStyle.Caption(metric.Label, 12);
+        caption.VerticalOptions = LayoutOptions.Center;
         var values = new HorizontalStackLayout
         {
             Spacing = 5,
