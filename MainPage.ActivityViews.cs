@@ -21,11 +21,7 @@ public partial class MainPage
             SettingsPanel.Children.Add(Section(title, controls));
 
         var preferences = (snapshot ?? profile.ReadProjects())["settings"];
-        View Field(string label, View control) => new VerticalStackLayout
-        {
-            Spacing = 4,
-            Children = { Caption(label, 12), control }
-        };
+        View Field(string label, View control) => WorkspaceStyle.Field(control, label);
         View OptionField(string key, int[] values, int current, Func<int, string> text, Action? afterSave = null)
         {
             var picker = new Picker { ItemsSource = values.Select(text).ToArray(), SelectedIndex = Array.IndexOf(values, current) };

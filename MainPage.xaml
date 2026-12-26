@@ -115,10 +115,14 @@
                         <VerticalStackLayout x:Name="ProjectEditor" IsVisible="False" Spacing="12">
                             <Label Text="Project name" FontSize="13" />
                             <Entry x:Name="ProjectName" />
-                            <Label Text="Parent project" FontSize="13" />
-                            <Picker x:Name="ParentProject" SemanticProperties.Description="Parent project" />
-                            <Label Text="Project priority" FontSize="13" />
-                            <Picker x:Name="ProjectPriorityInput" SemanticProperties.Description="Project priority" />
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="Parent project" FontSize="13" />
+                                <Picker x:Name="ParentProject" SemanticProperties.Description="Parent project" />
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="Project priority" FontSize="13" />
+                                <Picker x:Name="ProjectPriorityInput" SemanticProperties.Description="Project priority" />
+                            </VerticalStackLayout>
                             <Label Text="Local repository path" FontSize="13" />
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                 <Entry x:Name="Repository" />
@@ -146,10 +150,14 @@
                                 <Picker x:Name="VaultEntries" IsVisible="False" />
                                 <Label Text="Label" FontSize="13" />
                                 <Entry x:Name="VaultLabel" />
-                                <Label Text="Entry type" FontSize="13" />
-                                <Picker x:Name="VaultKind" SemanticProperties.Description="Entry type" />
-                                <Label Text="Belongs to" FontSize="13" />
-                                <Picker x:Name="VaultOwner" SemanticProperties.Description="Belongs to" />
+                                <VerticalStackLayout Spacing="4">
+                                    <Label Text="Entry type" FontSize="13" />
+                                    <Picker x:Name="VaultKind" SemanticProperties.Description="Entry type" />
+                                </VerticalStackLayout>
+                                <VerticalStackLayout Spacing="4">
+                                    <Label Text="Belongs to" FontSize="13" />
+                                    <Picker x:Name="VaultOwner" SemanticProperties.Description="Belongs to" />
+                                </VerticalStackLayout>
                                 <Label x:Name="VaultUrlCaption" FontSize="13" IsVisible="{Binding Source={x:Reference VaultUrl}, Path=IsVisible}" />
                                 <Entry x:Name="VaultUrl" />
                                 <Label x:Name="VaultUserCaption" FontSize="13" IsVisible="{Binding Source={x:Reference VaultUser}, Path=IsVisible}" />

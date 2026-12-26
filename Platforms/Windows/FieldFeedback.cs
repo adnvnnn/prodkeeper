@@ -62,20 +62,26 @@ internal static class FieldFeedback
 
         if (field is Xaml.Controls.ComboBox combo && view is Picker)
         {
-            combo.Loaded += static (sender, _) =>
+            void ApplyPickerStyle()
             {
-                var picker = (Xaml.Controls.ComboBox)sender;
-                picker.Header = null;
-                picker.HeaderTemplate = null;
+                combo.Header = null;
+                combo.HeaderTemplate = null;
+                combo.MaxDropDownHeight = 200;
+                if (!Accessibility.HighContrast &&
+                    Xaml.Application.Current.Resources.TryGetValue("WorkspaceOption", out var option) && option is Xaml.Style style &&
+                    combo.ItemContainerStyle != style)
+                    combo.ItemContainerStyle = style;
+            }
+            ApplyPickerStyle();
+            combo.Loaded += (_, _) =>
+            {
+                ApplyPickerStyle();
+                RemoveSplitAnimation(combo);
             };
-            combo.MaxDropDownHeight = 200;
-            if (!Accessibility.HighContrast &&
-                Xaml.Application.Current.Resources.TryGetValue("WorkspaceOption", out var option) && option is Xaml.Style style)
-                combo.ItemContainerStyle = style;
-            combo.DropDownOpened += static (sender, _) =>
+            combo.DropDownOpened += (_, _) =>
             {
-                if (sender is Xaml.Controls.ComboBox picker)
-                    KeepDropdownBelow(picker);
+                ApplyPickerStyle();
+                KeepDropdownBelow(combo);
             };
             combo.SelectionChanged += static (sender, _) =>
             {
@@ -150,36 +156,53 @@ internal static class FieldFeedback
         }
     }
 
+    private static void RemoveSplitAnimation(Xaml.Controls.ComboBox combo)
+    {
+        combo.ApplyTemplate();
+        if (VisualTreeHelper.GetChildrenCount(combo) == 0 ||
+            VisualTreeHelper.GetChild(combo, 0) is not NativeElement root)
+            return;
+
+        // Keep WinUI selection and focus states, but skip the center-out reveal.
+        foreach (var group in Xaml.VisualStateManager.GetVisualStateGroups(root))
+        {
+            if (group.Name != "DropDownStates") continue;
+            foreach (var state in group.States)
+            {
+                if (state.Storyboard is not { } storyboard) continue;
+                for (var i = storyboard.Children.Count - 1; i >= 0; i--)
+                    if (storyboard.Children[i] is SplitOpenThemeAnimation or SplitCloseThemeAnimation)
+                        storyboard.Children.RemoveAt(i);
+            }
+        }
+    }
+
     // Open the list below the field, and keep the field text visible while it is open.
     private static void KeepDropdownBelow(Xaml.Controls.ComboBox combo)
     {
-        ShowOpenValue(combo);
-        combo.DispatcherQueue.TryEnqueue(() =>
+        void PositionPopup()
         {
-            if (combo.IsDropDownOpen && FindDescendant<Xaml.Controls.Primitives.Popup>(combo) is { } popup)
-                popup.VerticalOffset = combo.ActualHeight + 4;
-        });
+            if (!combo.IsDropDownOpen || VisualTreeHelper.GetChildrenCount(combo) == 0 ||
+                VisualTreeHelper.GetChild(combo, 0) is not NativeElement root ||
+                root.FindName("Popup") is not Xaml.Controls.Primitives.Popup popup)
+                return;
+            var height = (popup.Child as NativeElement)?.ActualHeight ?? 0;
+            var top = combo.TransformToVisual(null).TransformPoint(default).Y;
+            var space = combo.XamlRoot.Size.Height - top - combo.ActualHeight;
+            popup.VerticalOffset = height + 4 > space && top > space && height > 0
+                ? -height - 4 : combo.ActualHeight + 4;
+        }
+        PositionPopup();
+        ShowOpenValue(combo);
+        combo.DispatcherQueue.TryEnqueue(() => PositionPopup());
     }
 
     private static void ShowOpenValue(Xaml.Controls.ComboBox combo)
     {
-        if (FindDescendant<Xaml.Controls.ContentPresenter>(combo, skipPopup: true) is { } presenter)
+        if (VisualTreeHelper.GetChildrenCount(combo) > 0 &&
+            VisualTreeHelper.GetChild(combo, 0) is NativeElement root &&
+            root.FindName("ContentPresenter") is Xaml.Controls.ContentPresenter presenter)
             presenter.Content = combo.SelectedItem?.ToString() ?? combo.PlaceholderText ?? "";
     }
 
-    private static T? FindDescendant<T>(Xaml.DependencyObject root, bool skipPopup = false)
-        where T : Xaml.FrameworkElement
-    {
-        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
-        {
-            var child = VisualTreeHelper.GetChild(root, i);
-            if (child is T match)
-                return match;
-            if (skipPopup && child is Xaml.Controls.Primitives.Popup)
-                continue;
-            if (FindDescendant<T>(child, skipPopup) is { } found)
-                return found;
-        }
-        return null;
-    }
 }

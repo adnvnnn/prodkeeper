@@ -225,12 +225,16 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 "command" or "planCommand" or "headers" => new Editor { Text = value, AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 65 },
                 _ => new Entry { Text = value }
             };
-            var group = new VerticalStackLayout
+            View group = input is Picker
+                ? WorkspaceStyle.Field(input, Labels[field])
+                : new VerticalStackLayout
             {
-                Spacing = 5, Margin = new Thickness(0, 0, 0, 12), MinimumWidthRequest = 205,
+                Spacing = 5,
                 Children = { new Label { Text = Labels[field] },
                     field is "source" or "destDir" or "cwd" ? FolderInput((Entry)input) : input }
             };
+            group.Margin = new Thickness(0, 0, 0, 12);
+            group.MinimumWidthRequest = 205;
             FlexLayout.SetBasis(group, new FlexBasis(input is Editor ? 1f : .49f, true));
             form.Children.Add(group);
             controls.Add(field, input);
