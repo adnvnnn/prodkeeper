@@ -4,18 +4,21 @@ public abstract class WorkspaceView(ContentPage host) : ContentView
 {
     protected ContentPage Host { get; } = host;
 
-    protected readonly Label FormError = new() { IsVisible = false };
+    protected readonly Label FormError = new() { Style = WorkspaceStyle.Get("DialogMessage"), Text = "" };
+
+    protected Task<string?> PromptAsync(string title, string label, string accept = "OK",
+        Func<string, string?>? validate = null) =>
+        ((MainPage)Host).PromptFieldAsync(title, label, accept, validate);
 
     protected void Edit(string title, View content, Action? cancel = null)
     {
-        FormError.IsVisible = false;
+        FormError.Text = "";
         ((MainPage)Host).OpenEditor(title, cancel, content, FormError);
     }
 
     protected void ShowError(Exception error)
     {
         FormError.Text = error.Message;
-        FormError.IsVisible = true;
     }
 
     protected void FinishEdit() => ((MainPage)Host).FinishEditor();

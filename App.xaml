@@ -71,7 +71,7 @@
         </Style>
         <Style x:Key="DialogMessage" TargetType="Label">
             <Setter Property="FontSize" Value="13" />
-            <Setter Property="TextColor" Value="{AppThemeBinding Light=#913832, Dark=#FFB5AE}" />
+            <Setter Property="TextColor" Value="{AppThemeBinding Light=#B42318, Dark=#FF8982}" />
             <Style.Triggers>
                 <Trigger TargetType="Label" Property="Text" Value="">
                     <Setter Property="IsVisible" Value="False" />

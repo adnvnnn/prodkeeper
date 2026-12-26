@@ -111,7 +111,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 output.Text = "";
                 (Host as MainPage)?.SyncAlerts();
             }
-            catch (Exception error) { output.Text = error.Message; }
+            catch (Exception error) { WorkspaceStyle.SetOutput(output, error.Message, failed: true); }
         };
         save.Clicked += (_, _) => Save();
         stop.Clicked += (_, _) => active?.Cancel();
@@ -260,7 +260,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 if (await picker.PickSingleFolderAsync() is { } folder)
                     path.Text = folder.Path;
             }
-            catch (Exception error) { ShowError(error); }
+            catch (Exception error) { WorkspaceStyle.FieldError(path, error.Message); }
         };
         row.Add(path);
         row.Add(browse, 1);
@@ -340,6 +340,8 @@ public sealed class ProjectOperationsPage : WorkspaceView
 
     private void Save()
     {
+        FormError.Text = "";
+        View? validating = null;
         try
         {
             var data = profile.ReadProjects();
@@ -377,7 +379,10 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 if (field == "keep")
                 {
                     if (!string.IsNullOrWhiteSpace(text) && (!int.TryParse(text, out var keep) || keep < 0))
-                        throw new InvalidOperationException("Copies to keep must be a nonnegative number.");
+                    {
+                        WorkspaceStyle.FieldError(input, "Copies to keep must be a nonnegative number.");
+                        return;
+                    }
                     settings[field] = int.TryParse(text, out var number) ? number : 0;
                 }
                 else
@@ -391,19 +396,30 @@ public sealed class ProjectOperationsPage : WorkspaceView
                     settings["dbVariable"] = "";
                 else
                 {
-                    ProjectOperations.DatabaseEntry(settings, profile.ReadVault(), projectId);
+                    var vault = profile.ReadVault();
+                    validating = controls["dbId"];
+                    ProjectOperations.DatabaseEntry(settings, vault, projectId);
+                    validating = controls["dbVariable"];
                     ProjectOperations.ValidateDatabaseVariable(ProjectOperations.Text(settings, "dbVariable"));
+                    validating = null;
                 }
             }
             if (IsCollection && ProjectOperations.Text(settings, "name").Length == 0)
-                throw new InvalidOperationException("Enter a configuration name.");
+            {
+                WorkspaceStyle.FieldError(controls["name"], "Enter a configuration name.");
+                return;
+            }
             profile.SaveProjects(data);
             RefreshItems(ProjectOperations.Text(settings, "id"));
             FinishEdit();
             outcome.IsVisible = false;
             output.Text = "";
         }
-        catch (Exception error) { ShowError(error); }
+        catch (Exception error)
+        {
+            if (validating is null) ShowError(error);
+            else WorkspaceStyle.FieldError(validating, error.Message);
+        }
     }
 
     internal async Task RunOperationAsync()
@@ -415,7 +431,10 @@ public sealed class ProjectOperationsPage : WorkspaceView
         var settings = Selection(project);
         if (settings is null)
         {
-            output.Text = "Save and select a configuration first.";
+            if (items.IsVisible)
+                WorkspaceStyle.FieldError(items, "Save and select a configuration first.");
+            else
+                WorkspaceStyle.SetOutput(output, "Save a configuration first.", failed: true);
             return;
         }
 
@@ -428,14 +447,15 @@ public sealed class ProjectOperationsPage : WorkspaceView
             try
             {
                 var target = ProjectOperations.DatabaseTarget(settings, profile.ReadVault(), projectId);
-                var answer = await Host.DisplayPromptAsync("Restore database",
-                    $"This replaces data on {target}. Type the full target name to authorize restoration.");
+                var answer = await PromptAsync("Restore database",
+                    $"This replaces data on {target}. Type the full target name to authorize restoration.",
+                    validate: text => text.Trim() == target ? null : "The target name does not match.");
                 if (!string.Equals(answer?.Trim(), target, StringComparison.Ordinal))
                     return;
             }
             catch (Exception error)
             {
-                output.Text = error.Message;
+                WorkspaceStyle.SetOutput(output, error.Message, failed: true);
                 return;
             }
         }
@@ -446,7 +466,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         restoring = operation.Kind == "database-restore";
         category.IsEnabled = items.IsEnabled = form.IsEnabled = save.IsEnabled = add.IsEnabled = run.IsEnabled = false;
         stop.IsEnabled = operation.Kind != "database-restore";
-        output.Text = "Running…";
+        WorkspaceStyle.SetOutput(output, "Running…");
         string? exitCode = null;
         var buffer = new StringBuilder();
         var outputChanged = false;
@@ -474,7 +494,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
             if (operation.Kind == "health")
             {
                 healthResult = await ProjectOperations.CheckAsync(settings, vault, projectId, request.Token);
-                output.Text = healthResult.ToString();
+                WorkspaceStyle.SetOutput(output, healthResult.ToString(), !healthResult.IsHealthy);
                 status = healthResult.IsHealthy ? "ok" : "fail";
             }
             else
@@ -504,7 +524,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
             status = "cancel";
             output.Text = "Operation canceled.";
         }
-        catch (Exception error) { output.Text = error.Message; }
+        catch (Exception error) { WorkspaceStyle.SetOutput(output, error.Message, failed: true); }
         finally
         {
             consoleRefresh.Stop();
@@ -523,7 +543,11 @@ public sealed class ProjectOperationsPage : WorkspaceView
             {
                 var log = exitCode is null ? output.Text : $"{output.Text}\n{exitCode}".Trim();
                 try { Record(operation, settings, started, status, artifact, healthResult, log); }
-                catch (Exception error) { output.Text += "\nCould not save history. " + error.Message; }
+                catch (Exception error)
+                {
+                    outcome.Text += "\nCould not save history. " + error.Message;
+                    WorkspaceStyle.ApplyStatusColor(outcome, Label.TextColorProperty, "fail");
+                }
                 OperationCompleted?.Invoke(projectId, ProjectOperations.Text(settings, "name", operation.Label), status);
             }
         }
@@ -536,7 +560,8 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 return false;
             if (!requireName)
                 return await Host.DisplayAlertAsync("Approve deployment", message, "Deploy", "Cancel");
-            var answer = await Host.DisplayPromptAsync("Approve deployment", message + "\nType the target name to authorize deployment.");
+            var answer = await PromptAsync("Approve deployment", message + "\nType the target name to authorize deployment.",
+                validate: text => text.Trim() == target ? null : "The target name does not match.");
             return string.Equals(answer?.Trim(), target, StringComparison.Ordinal);
         });
 

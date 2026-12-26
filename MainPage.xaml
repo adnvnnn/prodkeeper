@@ -70,7 +70,7 @@
                         <Grid x:Name="ConfirmPasswordRow">
                             <Entry x:Name="ConfirmPassword" Placeholder="Repeat password" IsPassword="True" Completed="OnOpenProfile" />
                         </Grid>
-                        <Label x:Name="LoginStatus" TextColor="{AppThemeBinding Dark=#FAFAFA, Light=#181818}" IsVisible="False" />
+                        <Label x:Name="LoginStatus" Style="{StaticResource DialogMessage}" Text="" />
                         <Button x:Name="OpenButton" HeightRequest="46" Style="{StaticResource PrimaryButton}" Clicked="OnOpenProfile" />
                         <FlexLayout Wrap="Wrap" JustifyContent="SpaceBetween">
                             <Button x:Name="ImportButton" Text="Import encrypted backup" Style="{StaticResource NavButton}" Clicked="OnImport" />

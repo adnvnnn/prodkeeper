@@ -108,22 +108,35 @@ public sealed class FeatureFlagsPage : WorkspaceView
 
     private void Save()
     {
+        FormError.Text = "";
         try
         {
             var name = key.Text?.Trim() ?? "";
             if (!Regex.IsMatch(name, @"^[A-Za-z0-9_.-]+$"))
-                throw new ArgumentException("Use letters, numbers, dots, underscores, and hyphens for the key.");
+            {
+                WorkspaceStyle.FieldError(key, "Use letters, numbers, dots, underscores, and hyphens for the key.");
+                return;
+            }
             if (!int.TryParse(percent.Text, out var rollout) || rollout is < 0 or > 100)
-                throw new ArgumentException("Enter a rollout percentage from 0 to 100.");
+            {
+                WorkspaceStyle.FieldError(percent, "Enter a rollout percentage from 0 to 100.");
+                return;
+            }
             var type = Kinds[Math.Max(0, kind.SelectedIndex)];
             if (type == "ab")
-                _ = FeatureFlags.Variants(variants.Text ?? "");
+            {
+                try { _ = FeatureFlags.Variants(variants.Text ?? ""); }
+                catch (ArgumentException error) { WorkspaceStyle.FieldError(variants, error.Message); return; }
+            }
             var data = profile.ReadProjects();
             var project = Project(data);
             var collection = (JsonArray)(project["flags"] ??= new JsonArray());
             var flag = SelectedFlag(project);
             if (collection.OfType<JsonObject>().Any(item => item != flag && ProjectOperations.Text(item, "key") == name))
-                throw new ArgumentException("A flag with this key already exists.");
+            {
+                WorkspaceStyle.FieldError(key, "A flag with this key already exists.");
+                return;
+            }
             if (flag is null)
             {
                 flag = new JsonObject { ["id"] = Guid.NewGuid().ToString() };
@@ -176,6 +189,7 @@ public sealed class FeatureFlagsPage : WorkspaceView
             profile.SaveProjects(data);
             FinishEdit();
         }
+        catch (ArgumentException error) { WorkspaceStyle.FieldError(path, error.Message); }
         catch (Exception error) { ShowError(error); }
     }
 

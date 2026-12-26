@@ -4,6 +4,37 @@ internal static class WorkspaceStyle
 {
     internal static Style Get(string key) => (Style)Application.Current!.Resources[key];
 
+    private static readonly BindableProperty ErrorLabelProperty =
+        BindableProperty.CreateAttached("ErrorLabel", typeof(Label), typeof(WorkspaceStyle), null);
+
+    internal static void FieldError(View input, string message)
+    {
+        if (input.GetValue(ErrorLabelProperty) is not Label error)
+        {
+            // Folder and password inputs share a grid with an action button.
+            var row = input.Parent is Grid grid ? (View)grid : input;
+            if (row.Parent is not VerticalStackLayout stack)
+                throw new InvalidOperationException("Field errors require a stacked field.");
+            error = new Label { Style = Get("DialogMessage"), Text = "" };
+            stack.Children.Insert(stack.Children.IndexOf(row) + 1, error);
+            input.SetValue(ErrorLabelProperty, error);
+            input.Unloaded += (_, _) => error.Text = "";
+            input.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName is nameof(InputView.Text) or nameof(Picker.SelectedIndex)
+                    or nameof(DatePicker.Date) or nameof(View.IsVisible))
+                    error.Text = "";
+            };
+        }
+        error.Text = message;
+    }
+
+    internal static void ClearFieldError(View input)
+    {
+        if (input.GetValue(ErrorLabelProperty) is Label error)
+            error.Text = "";
+    }
+
     internal static string ResultText(string state) => state switch
     {
         "ok" => "Success", "fail" => "Failed", "cancel" or "killed" => "Stopped",
@@ -27,6 +58,15 @@ internal static class WorkspaceStyle
         var label = new Label { Text = text ?? ResultText(state), FontSize = 12.5 };
         ApplyStatusColor(label, Label.TextColorProperty, state);
         return label;
+    }
+
+    internal static void SetOutput(Label output, string text, bool failed = false)
+    {
+        if (failed)
+            ApplyStatusColor(output, Label.TextColorProperty, "fail");
+        else
+            output.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb("#262626"), Color.FromArgb("#EAEAEA"));
+        output.Text = text;
     }
 
     internal static View Field(View input, string? title = null) =>

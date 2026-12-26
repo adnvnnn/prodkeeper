@@ -52,7 +52,7 @@ public partial class MainPage
             if (token != null)
                 VaultSecret.Text = Field(token, "secret");
             else
-                VaultEditMessage.Text = "Previous API key unavailable. Enter it here or save without a key.";
+                WorkspaceStyle.FieldError(VaultSecret, "Previous API key unavailable. Enter it here or save without a key.");
         }
         TemplateCode.Text = Field(entry, "code");
         TemplateParameters.Text = Field(entry, "parameters");

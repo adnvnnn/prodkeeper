@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using ProdKeeper.Core;
+using static ProdKeeper.WorkspaceStyle;
 
 namespace ProdKeeper;
 
@@ -265,20 +266,23 @@ public partial class MainPage : ContentPage
                 var result = await Task.Run(() => profile.Unlock(password));
                 if (result == EncryptedProfile.UnlockResult.Success)
                     return;
-                LoginStatus.Text = result switch
+                FieldError(Password, result switch
                 {
                     EncryptedProfile.UnlockResult.RateLimited => "Too many attempts. Wait and try again.",
                     EncryptedProfile.UnlockResult.DamagedData => "Data is damaged. Try a backup.",
                     _ => "Wrong password. Check Caps Lock and try again."
-                };
-                LoginStatus.IsVisible = true;
+                });
             }
             else if (previousProfile is not null)
                 await Task.Run(() => profile.ImportPrevious(previousProfile, password));
             else
             {
                 if (password != ConfirmPassword.Text)
-                    throw new ArgumentException("Passwords do not match.");
+                {
+                    ConfirmPassword.Text = "";
+                    FieldError(ConfirmPassword, "Passwords do not match.");
+                    return;
+                }
                 await Task.Run(() => profile.Create(password));
             }
         });
@@ -329,12 +333,11 @@ public partial class MainPage : ContentPage
             if (directory is null)
                 return;
             var password = new Entry { IsPassword = true };
-            var message = new Label();
             var load = new Button { Text = "Import previous profile" };
             var page = new ContentPage
             {
                 Title = "Import previous profile",
-                Content = new VerticalStackLayout { Padding = 24, Spacing = 12, Children = { PasswordField(password, "Previous master password"), load, message } }
+                Content = new VerticalStackLayout { Padding = 24, Spacing = 12, Children = { PasswordField(password, "Previous master password"), load } }
             };
             load.Clicked += async (_, _) =>
             {
@@ -345,7 +348,11 @@ public partial class MainPage : ContentPage
                     await Navigation.PopAsync();
                     Refresh();
                 }
-                catch (Exception error) { message.Text = error.Message; }
+                catch (Exception error)
+                {
+                    password.Text = "";
+                    FieldError(password, error.Message);
+                }
                 finally
                 {
                     password.Text = "";
@@ -362,10 +369,13 @@ public partial class MainPage : ContentPage
         if (!LoginPanel.IsEnabled)
             return;
         LoginPanel.IsEnabled = false;
-        LoginStatus.IsVisible = false;
+        LoginStatus.Text = "";
+        ClearFieldError(Password);
+        ClearFieldError(ConfirmPassword);
         try
         {
             var password = Password.Text ?? "";
+            Password.Text = "";
             if (password.Length == 0)
                 throw new ArgumentException("Enter the master password.");
             await action(password);
@@ -375,8 +385,12 @@ public partial class MainPage : ContentPage
         catch (Exception error)
         {
             System.Diagnostics.Debug.WriteLine(error);
-            LoginStatus.Text = error is ArgumentException ? error.Message : "Could not open the profile.";
-            LoginStatus.IsVisible = true;
+            if (error is ArgumentException)
+                FieldError(Password, error.Message);
+            else if (error is System.Security.Cryptography.AuthenticationTagMismatchException)
+                FieldError(Password, "Incorrect master password.");
+            else
+                LoginStatus.Text = "Could not open the profile.";
         }
         finally
         {
@@ -590,7 +604,7 @@ public partial class MainPage : ContentPage
             if (await PickFolderAsync() is { } folder)
                 Repository.Text = folder;
         }
-        catch (Exception error) { ProjectEditMessage.Text = error.Message; }
+        catch (Exception error) { FieldError(Repository, error.Message); }
     }
 
     private void OnSaveProject(object? sender, EventArgs e) => SaveEntry(
@@ -627,8 +641,12 @@ public partial class MainPage : ContentPage
     {
         try
         {
+            (picker == Projects ? ProjectEditMessage : VaultEditMessage).Text = "";
             if (string.IsNullOrWhiteSpace(title))
-                throw new ArgumentException("Enter a name.");
+            {
+                FieldError(picker == Projects ? ProjectName : VaultLabel, "Enter a name.");
+                return;
+            }
             var document = read();
             var items = (JsonArray)(document[field] ??= new JsonArray());
             var item = Find(document, field, picker == Projects ? editingProject : picker.SelectedItem);
@@ -644,8 +662,17 @@ public partial class MainPage : ContentPage
             if (picker == Projects)
             {
                 if (ParentProject.SelectedItem is not Choice parent)
-                    throw new InvalidOperationException("Select a parent or choose top level.");
-                new ProjectHierarchy(Records(document, "projects")).SetParent(item, parent.Id);
+                {
+                    FieldError(ParentProject, "Select a parent or choose top level.");
+                    return;
+                }
+                var tree = new ProjectHierarchy(Records(document, "projects"));
+                if (!tree.CanParent(Field(item, "id"), parent.Id))
+                {
+                    FieldError(ParentProject, "Choose a parent outside this project's own branch.");
+                    return;
+                }
+                tree.SetParent(item, parent.Id);
                 if (parent.Id.Length > 0)
                     expandedProjects.Add(parent.Id);
             }
@@ -839,16 +866,27 @@ public partial class MainPage : ContentPage
         };
         change.Clicked += (_, _) =>
         {
+            message.Text = "";
+            var oldPassword = current.Text ?? "";
+            var newPassword = replacement.Text ?? "";
+            var matches = newPassword == confirmation.Text;
+            current.Text = replacement.Text = confirmation.Text = "";
+            if (oldPassword.Length == 0) FieldError(current, "Enter the current master password.");
+            if (newPassword.Length < 8) FieldError(replacement, "Use at least eight characters.");
+            if (!matches) FieldError(confirmation, "The new passwords must match.");
+            if (oldPassword.Length == 0 || newPassword.Length < 8 || !matches)
+                return;
             try
             {
-                if (replacement.Text != confirmation.Text)
-                    throw new ArgumentException("The new passwords must match.");
-                profile.ChangePassword(current.Text ?? "", replacement.Text ?? "");
+                profile.ChangePassword(oldPassword, newPassword);
                 CloseDialog();
                 ShowToast("Master password changed.");
             }
+            catch (System.Security.Cryptography.AuthenticationTagMismatchException)
+            {
+                FieldError(current, "Incorrect current master password.");
+            }
             catch (Exception error) { message.Text = error.Message; }
-            finally { current.Text = replacement.Text = confirmation.Text = ""; }
         };
         ShowDialog("Change master password", 480,
             PasswordField(current, "Current master password"),

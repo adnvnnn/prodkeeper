@@ -98,6 +98,43 @@ public partial class MainPage
         .ThenByDescending(ProjectPriority);
 
     private Action? cancelEditor;
+    private TaskCompletionSource<string?>? pendingPrompt;
+
+    internal Task<string?> PromptFieldAsync(string title, string label, string accept,
+        Func<string, string?>? validate)
+    {
+        // A background approval must never replace an open editor or approve on dismissal.
+        if (!profile.IsUnlocked || DialogOverlay.IsVisible)
+            return Task.FromResult<string?>(null);
+
+        var completion = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var input = new Entry();
+        SemanticProperties.SetDescription(input, label);
+        void Submit()
+        {
+            if (pendingPrompt != completion)
+                return;
+            var value = input.Text ?? "";
+            if (validate?.Invoke(value) is { } error)
+            {
+                FieldError(input, error);
+                return;
+            }
+            pendingPrompt = null;
+            CloseDialog();
+            completion.TrySetResult(value);
+        }
+        input.Completed += (_, _) => Submit();
+        var footer = new HorizontalStackLayout
+        {
+            HorizontalOptions = LayoutOptions.End, Margin = new Thickness(0, 8, 0, 0), Spacing = 8,
+            Children = { ActionButton("Cancel", CloseDialog, "NavButton"), ActionButton(accept, Submit, "DialogPrimary") }
+        };
+        ShowDialog(title, 480, WorkspaceStyle.Field(input, label), footer);
+        pendingPrompt = completion;
+        FocusDialogField(input);
+        return completion.Task;
+    }
 
     internal void OpenEditor(string title, Action? cancel, params View[] fields)
     {
@@ -111,7 +148,7 @@ public partial class MainPage
         CloseDialog();
     }
 
-    private static void FocusDialogField(Entry field)
+    internal static void FocusDialogField(InputView field)
     {
         if (field.IsLoaded)
             field.Focus();
@@ -134,6 +171,8 @@ public partial class MainPage
 
     private void ShowDialog(string title, double maxWidth, params View[] controls)
     {
+        if (pendingPrompt is not null)
+            CloseDialog();
         CancelPendingView();
         DialogCard.MaximumWidthRequest = maxWidth;
         PositionDialog(Width, Height);
@@ -182,6 +221,8 @@ public partial class MainPage
         DialogOverlay.IsVisible = false;
         DialogBody.Children.Clear();
         DialogTitle.Text = "";
+        pendingPrompt?.TrySetResult(null);
+        pendingPrompt = null;
         var cancel = cancelEditor;
         cancelEditor = null;
         if (profile.IsUnlocked) cancel?.Invoke();
@@ -309,11 +350,12 @@ public partial class MainPage
         save.Clicked += async (_, _) =>
         {
             var text = title.Text?.Trim() ?? "";
+            message.Text = "";
+            if (text.Length == 0) FieldError(title, "Enter a task title.");
+            if (project.SelectedItem is not Choice) FieldError(project, "Choose a project.");
+            if (status.SelectedIndex < 0) FieldError(status, "Choose a status.");
             if (text.Length == 0 || project.SelectedItem is not Choice target || status.SelectedIndex < 0)
-            {
-                message.Text = "Enter a task title and choose a project and status.";
                 return;
-            }
             var state = TaskStates[status.SelectedIndex];
             save.IsEnabled = false;
             try
@@ -404,7 +446,10 @@ public partial class MainPage
         {
             var text = quick.Text?.Trim() ?? "";
             if (text.Length == 0)
+            {
+                FieldError(quick, "Enter a task title.");
                 return;
+            }
             try
             {
                 SaveTask(projectId, null, projectId, text, "backlog", 1, 0, "");

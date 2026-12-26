@@ -30,16 +30,23 @@ public sealed class ReportsPage : WorkspaceView
         {
             var first = start.Date ?? DateTime.Today;
             var last = end.Date ?? DateTime.Today;
+            if (last < first)
+            {
+                WorkspaceStyle.FieldError(end, "Choose a later end date.");
+                return;
+            }
             var id = (project.SelectedItem as Choice)?.Id;
             ((MainPage)Host).LoadReport(id, first, last, (_, report) => Render(report, first, last));
         };
         SemanticProperties.SetDescription(project, "Project");
         SemanticProperties.SetDescription(start, "From");
         SemanticProperties.SetDescription(end, "To");
+        start.DateSelected += (_, _) => WorkspaceStyle.ClearFieldError(end);
         var range = new HorizontalStackLayout
         {
             Spacing = 6,
-            Children = { start, new Label { Text = "→", FontSize = 16 }, end }
+            Children = { start, new Label { Text = "→", FontSize = 16 },
+                new VerticalStackLayout { WidthRequest = 160, Children = { end } } }
         };
         var filters = WorkspaceStyle.Actions(project, range);
         var toolbar = WorkspaceStyle.Toolbar(filters, refresh);
@@ -108,7 +115,7 @@ public sealed class ReportsPage : WorkspaceView
         }
         catch (Exception error)
         {
-            results.Children.Add(new Label { Text = error.Message });
+            results.Children.Add(WorkspaceStyle.ResultLabel("fail", error.Message));
         }
     }
 

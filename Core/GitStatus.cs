@@ -7,13 +7,17 @@ public static class GitStatus
     public static Task<string> ReadAsync(string directory, CancellationToken cancellationToken) =>
         RunAsync(directory, "Status", "", cancellationToken);
 
+    internal static string? ReferenceError(string value) =>
+        value.Length is 0 or > 199 || value.StartsWith('-') || value.Contains("..") ||
+        !System.Text.RegularExpressions.Regex.IsMatch(value, @"^[A-Za-z0-9._/@+-]+$")
+            ? "Enter a valid branch or tag name." : null;
+
     public static async Task<string> RunAsync(string directory, string operation, string value, CancellationToken cancellationToken)
     {
         string Ref()
         {
-            if (value.Length is 0 or > 199 || value.StartsWith('-') || value.Contains("..") ||
-                !System.Text.RegularExpressions.Regex.IsMatch(value, @"^[A-Za-z0-9._/@+-]+$"))
-                throw new ArgumentException("Enter a valid branch or tag name.");
+            if (ReferenceError(value) is { } error)
+                throw new ArgumentException(error);
             return value;
         }
 

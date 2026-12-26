@@ -60,20 +60,55 @@ public sealed class SprintsPage : WorkspaceView
             summary.Text = "No sprints yet.";
     }
 
-    private async void Start(object? sender, EventArgs e)
+    private void Start(object? sender, EventArgs e)
     {
         if (Active(Project(profile.ReadProjects())) is not null)
             return;
-        var name = await Host.DisplayPromptAsync("Start sprint", "Sprint name");
-        if (string.IsNullOrWhiteSpace(name))
-            return;
-        var goal = await Host.DisplayPromptAsync("Sprint goal", "What should this sprint accomplish?");
-        if (goal is null)
-            return;
-        var weeks = await Host.DisplayPromptAsync("Sprint duration", "Number of weeks", keyboard: Keyboard.Numeric, initialValue: "2");
-        if (!int.TryParse(weeks, out var duration) || duration is < 1 or > 12)
-            return;
+        var name = new Entry();
+        var goal = new Entry { Placeholder = "What should this sprint accomplish?" };
+        var weeks = new Picker
+        {
+            ItemsSource = Enumerable.Range(1, 12).Select(n => n == 1 ? "1 week" : $"{n} weeks").ToArray(),
+            SelectedIndex = 1
+        };
+        var submit = new Button { Text = "Start sprint", Style = WorkspaceStyle.Get("DialogPrimary") };
+        submit.Clicked += async (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(name.Text))
+            {
+                name.Focus();
+                WorkspaceStyle.FieldError(name, "Enter a sprint name.");
+                return;
+            }
+            if (weeks.SelectedIndex < 0)
+            {
+                WorkspaceStyle.FieldError(weeks, "Choose a sprint duration.");
+                return;
+            }
+            submit.IsEnabled = false;
+            try { await StartSprintAsync(name.Text, goal.Text ?? "", weeks.SelectedIndex + 1); }
+            finally { submit.IsEnabled = true; }
+        };
+        Edit("Start sprint", WorkspaceStyle.Stack(
+            WorkspaceStyle.Field(name, "Sprint name"),
+            WorkspaceStyle.Field(goal, "Sprint goal (optional)"),
+            WorkspaceStyle.Field(weeks, "Duration"), SprintFooter(submit)));
+        MainPage.FocusDialogField(name);
+    }
 
+    private HorizontalStackLayout SprintFooter(Button submit)
+    {
+        var cancel = CommandButton("Cancel", FinishEdit);
+        cancel.Style = WorkspaceStyle.Get("NavButton");
+        return new HorizontalStackLayout
+        {
+            HorizontalOptions = LayoutOptions.End, Spacing = 8,
+            Children = { cancel, submit }
+        };
+    }
+
+    private async Task StartSprintAsync(string name, string goal, int duration)
+    {
         try
         {
             var data = profile.ReadProjects();
@@ -104,57 +139,71 @@ public sealed class SprintsPage : WorkspaceView
                          ProjectOperations.Text(task, "sprintId").Length == 0))
                 task["sprintId"] = id;
             profile.SaveProjects(data);
+            FinishEdit();
             Refresh();
             (Host as MainPage)?.SyncAlerts();
         }
-        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+        catch (Exception error) { ShowError(error); }
     }
 
-    private async void Close(object? sender, EventArgs e)
+    private void Close(object? sender, EventArgs e)
     {
         var active = Active(Project(profile.ReadProjects()));
         if (active is null)
             return;
 
-        var well = await Host.DisplayPromptAsync("Sprint retrospective", "What went well?");
-        if (well is null)
-            return;
-        var improve = await Host.DisplayPromptAsync("Sprint retrospective", "What should improve?");
-        if (improve is null)
-            return;
-        var actions = await Host.DisplayPromptAsync("Sprint retrospective", "What should happen next?");
-        if (actions is null ||
-            !await Host.DisplayAlertAsync("Close sprint", "Close the sprint and return unfinished tasks to the backlog?", "Close sprint", "Cancel"))
-            return;
-
-        try
+        var id = ProjectOperations.Text(active, "id");
+        var well = new Editor { HeightRequest = 80 };
+        var improve = new Editor { HeightRequest = 80 };
+        var actions = new Editor { HeightRequest = 80 };
+        var submit = new Button { Text = "Close sprint", Style = WorkspaceStyle.Get("DialogPrimary") };
+        submit.Clicked += async (_, _) =>
         {
-            var data = profile.ReadProjects();
-            var project = Project(data);
-            var sprint = Active(project);
-            var id = ProjectOperations.Text(active, "id");
-            if (sprint is null || ProjectOperations.Text(sprint, "id") != id)
-                return;
-            var tasks = Items(project, "tasks").Where(task => ProjectOperations.Text(task, "sprintId") == id).ToArray();
-            var completed = tasks.Where(task => ProjectOperations.Text(task, "status") == "done").ToArray();
-            sprint["closedAt"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            sprint["stats"] = new JsonObject
+            submit.IsEnabled = false;
+            try
             {
-                ["total"] = tasks.Length, ["done"] = completed.Length,
-                ["pts"] = tasks.Sum(task => (int?)task["estimate"] ?? 0),
-                ["donePts"] = completed.Sum(task => (int?)task["estimate"] ?? 0)
-            };
-            sprint["retro"] = new JsonObject { ["well"] = well.Trim(), ["improve"] = improve.Trim(), ["actions"] = actions.Trim() };
-            foreach (var task in tasks.Except(completed))
-            {
-                task["sprintId"] = "";
-                task["status"] = "backlog";
-                task["startedAt"] = 0;
+                if (!await Host.DisplayAlertAsync("Close sprint", "Close the sprint and return unfinished tasks to the backlog?", "Close sprint", "Cancel")
+                    || !profile.IsUnlocked || !submit.IsLoaded)
+                    return;
+                CloseSprint(id, well.Text ?? "", improve.Text ?? "", actions.Text ?? "");
+                FinishEdit();
+                Refresh();
+                (Host as MainPage)?.SyncAlerts();
             }
-            profile.SaveProjects(data);
-            Refresh();
-            (Host as MainPage)?.SyncAlerts();
+            catch (Exception error) { ShowError(error); }
+            finally { submit.IsEnabled = true; }
+        };
+        Edit("Sprint retrospective", WorkspaceStyle.Stack(
+            WorkspaceStyle.Field(well, "What went well?"),
+            WorkspaceStyle.Field(improve, "What should improve?"),
+            WorkspaceStyle.Field(actions, "What should happen next?"),
+            SprintFooter(submit)));
+        MainPage.FocusDialogField(well);
+    }
+
+    private void CloseSprint(string id, string well, string improve, string actions)
+    {
+        var data = profile.ReadProjects();
+        var project = Project(data);
+        var sprint = Active(project);
+        if (sprint is null || ProjectOperations.Text(sprint, "id") != id)
+            throw new InvalidOperationException("This sprint is no longer active.");
+        var tasks = Items(project, "tasks").Where(task => ProjectOperations.Text(task, "sprintId") == id).ToArray();
+        var completed = tasks.Where(task => ProjectOperations.Text(task, "status") == "done").ToArray();
+        sprint["closedAt"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        sprint["stats"] = new JsonObject
+        {
+            ["total"] = tasks.Length, ["done"] = completed.Length,
+            ["pts"] = tasks.Sum(task => (int?)task["estimate"] ?? 0),
+            ["donePts"] = completed.Sum(task => (int?)task["estimate"] ?? 0)
+        };
+        sprint["retro"] = new JsonObject { ["well"] = well.Trim(), ["improve"] = improve.Trim(), ["actions"] = actions.Trim() };
+        foreach (var task in tasks.Except(completed))
+        {
+            task["sprintId"] = "";
+            task["status"] = "backlog";
+            task["startedAt"] = 0;
         }
-        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+        profile.SaveProjects(data);
     }
 }

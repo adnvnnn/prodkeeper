@@ -80,8 +80,11 @@ public sealed class GitHubRepository
     public Task<JsonNode?> ReleaseAsync(string tag, string title, string notes, bool prerelease, CancellationToken cancellationToken) =>
         SendAsync(HttpMethod.Post, "/releases", new { tag_name = Reference(tag), name = title, body = notes, prerelease }, cancellationToken);
 
+    internal static bool IsReference(string value) =>
+        Regex.IsMatch(value, @"^[A-Za-z0-9_][A-Za-z0-9_./@+-]{0,198}$") && !value.Contains("..");
+
     private static string Reference(string value) =>
-        Regex.IsMatch(value, @"^[A-Za-z0-9_][A-Za-z0-9_./@+-]{0,198}$") && !value.Contains("..") ? value
+        IsReference(value) ? value
             : throw new ArgumentException("Enter a valid branch or tag.");
 
     private async Task<JsonNode?> SendAsync(HttpMethod method, string endpoint, object? body, CancellationToken cancellationToken)

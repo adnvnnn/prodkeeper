@@ -4,6 +4,8 @@ using Microsoft.Maui.Handlers;
 using Microsoft.UI.Input;
 using System.Reflection;
 using NativeElement = Microsoft.UI.Xaml.UIElement;
+using Microsoft.UI.Xaml.Media;
+using Native = Microsoft.UI.Xaml.Controls;
 
 namespace ProdKeeper;
 
@@ -15,13 +17,42 @@ public static class MauiProgram
     private static readonly Lazy<InputSystemCursor> Hand = new(() =>
         InputSystemCursor.Create(InputSystemCursorShape.Hand));
 
-    private static void ApplyCursor(IElementHandler handler, IElement element)
+    private static void AttachCursor(IElementHandler handler, IElement element)
     {
-        if (element is not View view || handler.PlatformView is not NativeElement native)
+        if (element is not View view || view is BoxView ||
+            handler.PlatformView is not Microsoft.UI.Xaml.FrameworkElement native)
             return;
-        if (view is Button or Picker or DatePicker or Switch or CheckBox ||
-            view.GestureRecognizers.OfType<TapGestureRecognizer>().Any())
-            CursorProperty?.SetValue(native, view.IsEnabled ? Hand.Value : null);
+        if (view is not (Button or ImageButton or Picker or DatePicker or TimePicker or Switch or CheckBox or RadioButton)
+            && !view.GestureRecognizers.OfType<TapGestureRecognizer>().Any())
+            return;
+
+        void Refresh()
+        {
+            var enabled = view.IsEnabled && !view.InputTransparent && native is not Native.Control { IsEnabled: false };
+            SetCursor(native, enabled);
+        }
+
+        native.Loaded += (_, _) => Refresh();
+        native.PointerEntered += (_, _) => Refresh();
+        if (native is Native.Control control)
+            control.IsEnabledChanged += (_, _) => Refresh();
+        Refresh();
+    }
+
+    private static void SetCursor(NativeElement root, bool enabled)
+    {
+        CursorProperty?.SetValue(root, enabled ? Hand.Value : null);
+        // Template content and labels can supply a cursor of their own.
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            if (VisualTreeHelper.GetChild(root, i) is not NativeElement child || !child.IsHitTestVisible)
+                continue;
+            if (child is Native.TextBox or Native.PasswordBox or Native.RichEditBox or Native.ScrollViewer
+                or Native.Primitives.ScrollBar or Native.ComboBox)
+                continue;
+            SetCursor(child, enabled && child is not Native.Control { IsEnabled: false });
+        }
     }
 
     private static void AttachPickerCursor(IElementHandler handler, IElement element)
@@ -40,7 +71,11 @@ public static class MauiProgram
                 CursorProperty?.SetValue(panel, Hand.Value);
                 foreach (var child in panel.Children)
                     if (child is Microsoft.UI.Xaml.Controls.ComboBoxItem item)
-                        CursorProperty?.SetValue(item, item.IsEnabled ? Hand.Value : null);
+                    {
+                        item.PointerEntered -= OnOptionEntered;
+                        item.PointerEntered += OnOptionEntered;
+                        SetCursor(item, item.IsEnabled);
+                    }
             }
 
             UpdateOptions();
@@ -48,10 +83,16 @@ public static class MauiProgram
         };
     }
 
+    private static void OnOptionEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+    {
+        if (sender is Native.ComboBoxItem item)
+            SetCursor(item, item.IsEnabled);
+    }
+
     public static MauiApp CreateMauiApp()
     {
         PickerHandler.Mapper.AppendToMapping(nameof(IPicker.Title), FieldFeedback.MapPickerTitle);
-        ViewHandler.ViewMapper.AppendToMapping(nameof(IView.IsEnabled), ApplyCursor);
+        ViewHandler.ViewMapper.AppendToMapping("InteractiveCursor", AttachCursor);
         ViewHandler.ViewMapper.AppendToMapping("PickerCursor", AttachPickerCursor);
         ViewHandler.ViewMapper.AppendToMapping("FieldFeedback", FieldFeedback.Attach);
         var builder = MauiApp.CreateBuilder().UseMauiApp<App>();

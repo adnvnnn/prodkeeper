@@ -28,7 +28,7 @@ public sealed class GitPage : WorkspaceView
                 return;
             var index = operation.SelectedIndex;
             var name = index >= 7 && index != 12
-                ? await Host.DisplayPromptAsync(command, index >= 13 ? "Tag name" : "Branch name", "Continue", "Cancel")
+                ? await PromptAsync(command, index >= 13 ? "Tag name" : "Branch name", "Continue", text => GitStatus.ReferenceError(text.Trim()))
                 : "";
             if (!IsLoaded || name is null || (index >= 7 && index != 12 && string.IsNullOrWhiteSpace(name)))
                 return;
@@ -47,7 +47,7 @@ public sealed class GitPage : WorkspaceView
         {
             if (active is not null)
                 return;
-            var name = await Host.DisplayPromptAsync("New branch", "Branch name", "Create", "Cancel");
+            var name = await PromptAsync("New branch", "Branch name", "Create", text => GitStatus.ReferenceError(text.Trim()));
             if (!string.IsNullOrWhiteSpace(name) && IsLoaded)
                 await Execute("Create branch", name.Trim(), false);
         };
@@ -86,19 +86,19 @@ public sealed class GitPage : WorkspaceView
             if (confirm &&
                 !await Host.DisplayAlertAsync(command, $"Run this Git operation in {directory}?", "Continue", "Cancel"))
                 return;
-            output.Text = await GitStatus.RunAsync(directory, command, name, request.Token);
-            if (output.Text.Length == 0)
-                output.Text = "Completed.";
+            var result = await GitStatus.RunAsync(directory, command, name, request.Token);
+            WorkspaceStyle.SetOutput(output, result.Length == 0 ? "Completed." : result);
             Report("success", "ok");
         }
         catch (OperationCanceledException)
         {
-            output.Text = request.IsCancellationRequested ? "Canceled." : "Git operation timed out.";
+            WorkspaceStyle.SetOutput(output, request.IsCancellationRequested ? "Canceled." : "Git operation timed out.",
+                !request.IsCancellationRequested);
             Report(output.Text, request.IsCancellationRequested ? "cancel" : "fail");
         }
         catch (Exception error)
         {
-            output.Text = error.Message;
+            WorkspaceStyle.SetOutput(output, error.Message, failed: true);
             Report("failed", "fail");
         }
         finally
