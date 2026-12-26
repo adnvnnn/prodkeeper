@@ -12,17 +12,18 @@ public sealed class SprintsPage : WorkspaceView
 
     private readonly Button startSprint = new() { Text = "Start sprint" };
     private readonly Button closeSprint = new() { Text = "Close sprint" };
-    private readonly Label currentSprint = new() { VerticalOptions = LayoutOptions.Center };
+    private readonly Label currentSprint = new() { FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center };
 
     public SprintsPage(ContentPage host, EncryptedProfile profile, string projectId) : base(host)
     {
         this.profile = profile;
         this.projectId = projectId;
         startSprint.Style = WorkspaceStyle.Get("PrimaryButton");
+        closeSprint.Style = WorkspaceStyle.Get("PrimaryButton");
         startSprint.Clicked += Start;
         closeSprint.Clicked += Close;
         Content = WorkspaceStyle.Stack(
-            WorkspaceStyle.Toolbar(currentSprint, new HorizontalStackLayout { Children = { startSprint, closeSprint } }),
+            WorkspaceStyle.Toolbar(currentSprint, WorkspaceStyle.Actions(startSprint, closeSprint)),
             WorkspaceStyle.Section("Sprint history", summary));
         Refresh();
     }
@@ -71,7 +72,7 @@ public sealed class SprintsPage : WorkspaceView
             ItemsSource = Enumerable.Range(1, 12).Select(n => n == 1 ? "1 week" : $"{n} weeks").ToArray(),
             SelectedIndex = 1
         };
-        var submit = new Button { Text = "Start sprint", Style = WorkspaceStyle.Get("DialogPrimary") };
+        var submit = new Button { Text = "Start sprint" };
         submit.Clicked += async (_, _) =>
         {
             if (string.IsNullOrWhiteSpace(name.Text))
@@ -92,19 +93,8 @@ public sealed class SprintsPage : WorkspaceView
         Edit("Start sprint", WorkspaceStyle.Stack(
             WorkspaceStyle.Field(name, "Sprint name"),
             WorkspaceStyle.Field(goal, "Sprint goal (optional)"),
-            WorkspaceStyle.Field(weeks, "Duration"), SprintFooter(submit)));
+            WorkspaceStyle.Field(weeks, "Duration"), EditorFooter(submit)));
         MainPage.FocusDialogField(name);
-    }
-
-    private HorizontalStackLayout SprintFooter(Button submit)
-    {
-        var cancel = CommandButton("Cancel", FinishEdit);
-        cancel.Style = WorkspaceStyle.Get("NavButton");
-        return new HorizontalStackLayout
-        {
-            HorizontalOptions = LayoutOptions.End, Spacing = 8,
-            Children = { cancel, submit }
-        };
     }
 
     private async Task StartSprintAsync(string name, string goal, int duration)
@@ -141,6 +131,7 @@ public sealed class SprintsPage : WorkspaceView
             profile.SaveProjects(data);
             FinishEdit();
             Refresh();
+            ((MainPage)Host).ShowToast("Sprint started");
             (Host as MainPage)?.SyncAlerts();
         }
         catch (Exception error) { ShowError(error); }
@@ -160,6 +151,7 @@ public sealed class SprintsPage : WorkspaceView
                 return;
             CloseSprint(id);
             Refresh();
+            ((MainPage)Host).ShowToast("Sprint closed");
             (Host as MainPage)?.SyncAlerts();
         }
         catch (Exception error) { (Host as MainPage)?.ShowToast(error.Message, "fail"); }
