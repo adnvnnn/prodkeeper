@@ -26,6 +26,8 @@ public abstract class WorkspaceView(ContentPage host) : ContentView
 
     protected void FinishEdit() => ((MainPage)Host).FinishEditor();
 
+    protected View EditorFooter(Button submit) => ((MainPage)Host).EditorFooter(submit);
+
     protected static Button CommandButton(string text, Action command)
     {
         var button = new Button { Text = text };

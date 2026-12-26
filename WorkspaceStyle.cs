@@ -119,6 +119,26 @@ internal static class WorkspaceStyle
         return content;
     }
 
+    internal static Label Caption(string text, double size = 12.5)
+    {
+        var label = new Label { Text = text, FontSize = size };
+        label.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb("#595959"), Color.FromArgb("#B9B9B9"));
+        return label;
+    }
+
+    internal static FlexLayout Tabs(params Button[] buttons)
+    {
+        var row = Actions(buttons);
+        row.IsVisible = buttons.Length > 1;
+        return row;
+    }
+
+    internal static void SelectTab(IEnumerable<Button> buttons, Button selected)
+    {
+        foreach (var button in buttons)
+            button.Style = Get(button == selected ? "SelectedTab" : "NavButton");
+    }
+
     internal static Button DialogAction(Button button)
     {
         button.Style = Get("DialogPrimary");

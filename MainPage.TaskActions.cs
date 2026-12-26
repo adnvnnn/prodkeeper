@@ -148,20 +148,21 @@ public partial class MainPage
     private TaskCompletionSource<string?>? pendingPrompt;
 
     internal Task<string?> PromptFieldAsync(string title, string label, string accept,
-        Func<string, string?>? validate)
+        Func<string, string?>? validate, string[]? choices = null, Func<string?, string>? selectionHint = null)
     {
         // A background approval must never replace an open editor or approve on dismissal.
         if (!profile.IsUnlocked || DialogOverlay.IsVisible)
             return Task.FromResult<string?>(null);
 
         var completion = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var input = new Entry();
+        View input = choices is null ? new Entry() : new Picker { ItemsSource = choices };
         SemanticProperties.SetDescription(input, label);
         void Submit()
         {
             if (pendingPrompt != completion)
                 return;
-            var value = input.Text ?? "";
+            var value = input is Picker picker ? picker.SelectedItem as string : ((Entry)input).Text;
+            value ??= "";
             if (validate?.Invoke(value) is { } error)
             {
                 FieldError(input, error);
@@ -171,16 +172,32 @@ public partial class MainPage
             CloseDialog();
             completion.TrySetResult(value);
         }
-        input.Completed += (_, _) => Submit();
-        var footer = new HorizontalStackLayout
+        if (input is Entry entry)
+            entry.Completed += (_, _) => Submit();
+        var footer = EditorFooter(ActionButton(accept, Submit));
+        var field = WorkspaceStyle.Field(input, label);
+        if (input is Picker list && selectionHint is not null)
+        {
+            var hint = WorkspaceStyle.Caption(selectionHint(null), 13);
+            list.SelectedIndexChanged += (_, _) => hint.Text = selectionHint(list.SelectedItem as string);
+            ShowDialog(title, 480, field, hint, footer);
+        }
+        else
+            ShowDialog(title, 480, field, footer);
+        pendingPrompt = completion;
+        if (input is Entry textField)
+            FocusDialogField(textField);
+        return completion.Task;
+    }
+
+    internal View EditorFooter(Button submit)
+    {
+        submit.Style = Get("DialogPrimary");
+        return new HorizontalStackLayout
         {
             HorizontalOptions = LayoutOptions.End, Margin = new Thickness(0, 8, 0, 0), Spacing = 8,
-            Children = { ActionButton("Cancel", CloseDialog, "NavButton"), ActionButton(accept, Submit, "DialogPrimary") }
+            Children = { ActionButton("Cancel", DismissDialog, "NavButton"), submit }
         };
-        ShowDialog(title, 480, WorkspaceStyle.Field(input, label), footer);
-        pendingPrompt = completion;
-        FocusDialogField(input);
-        return completion.Task;
     }
 
     internal void OpenEditor(string title, Action? cancel, params View[] fields)
@@ -194,6 +211,8 @@ public partial class MainPage
         cancelEditor = null;
         CloseDialog();
     }
+
+    internal void SetEditorBusy(bool busy) => DialogContent.IsEnabled = !busy;
 
     internal static void FocusDialogField(InputView field)
     {
