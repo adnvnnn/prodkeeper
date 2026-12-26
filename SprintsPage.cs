@@ -118,7 +118,7 @@ public sealed class SprintsPage : WorkspaceView
             var limit = (int?)data["settings"]?["sprints"] ?? 1;
             var count = Items(data, "projects").Count(item => Active(item) is not null);
             if (limit > 0 && count >= limit &&
-                !await Host.DisplayAlertAsync("Concurrent sprint limit", "There is already an active sprint in another project.", "Start sprint", "Cancel"))
+                !await ShowAlertAsync("Concurrent sprint limit", "There is already an active sprint in another project.", "Start sprint", "Cancel"))
                 return;
             data = profile.ReadProjects();
             project = Project(data);
@@ -132,7 +132,7 @@ public sealed class SprintsPage : WorkspaceView
                 ["id"] = id, ["name"] = name.Trim(), ["goal"] = goal.Trim(),
                 ["start"] = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 ["end"] = DateTime.Today.AddDays(7 * duration).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                ["closedAt"] = null, ["retro"] = null, ["stats"] = null
+                ["closedAt"] = null, ["stats"] = null
             });
             foreach (var task in Items(project, "tasks").Where(task =>
                          ProjectOperations.Text(task, "status") is "todo" or "doing" &&
@@ -146,42 +146,27 @@ public sealed class SprintsPage : WorkspaceView
         catch (Exception error) { ShowError(error); }
     }
 
-    private void Close(object? sender, EventArgs e)
+    private async void Close(object? sender, EventArgs e)
     {
-        var active = Active(Project(profile.ReadProjects()));
-        if (active is null)
-            return;
-
-        var id = ProjectOperations.Text(active, "id");
-        var well = new Editor { HeightRequest = 80 };
-        var improve = new Editor { HeightRequest = 80 };
-        var actions = new Editor { HeightRequest = 80 };
-        var submit = new Button { Text = "Close sprint", Style = WorkspaceStyle.Get("DialogPrimary") };
-        submit.Clicked += async (_, _) =>
+        closeSprint.IsEnabled = false;
+        try
         {
-            submit.IsEnabled = false;
-            try
-            {
-                if (!await Host.DisplayAlertAsync("Close sprint", "Close the sprint and return unfinished tasks to the backlog?", "Close sprint", "Cancel")
-                    || !profile.IsUnlocked || !submit.IsLoaded)
-                    return;
-                CloseSprint(id, well.Text ?? "", improve.Text ?? "", actions.Text ?? "");
-                FinishEdit();
-                Refresh();
-                (Host as MainPage)?.SyncAlerts();
-            }
-            catch (Exception error) { ShowError(error); }
-            finally { submit.IsEnabled = true; }
-        };
-        Edit("Sprint retrospective", WorkspaceStyle.Stack(
-            WorkspaceStyle.Field(well, "What went well?"),
-            WorkspaceStyle.Field(improve, "What should improve?"),
-            WorkspaceStyle.Field(actions, "What should happen next?"),
-            SprintFooter(submit)));
-        MainPage.FocusDialogField(well);
+            var active = Active(Project(profile.ReadProjects()));
+            if (active is null)
+                return;
+            var id = ProjectOperations.Text(active, "id");
+            if (!await ShowAlertAsync("Close sprint", "Close the sprint and return unfinished tasks to the backlog?", "Close sprint", "Cancel")
+                || !profile.IsUnlocked || !IsLoaded)
+                return;
+            CloseSprint(id);
+            Refresh();
+            (Host as MainPage)?.SyncAlerts();
+        }
+        catch (Exception error) { (Host as MainPage)?.ShowToast(error.Message, "fail"); }
+        finally { closeSprint.IsEnabled = true; }
     }
 
-    private void CloseSprint(string id, string well, string improve, string actions)
+    private void CloseSprint(string id)
     {
         var data = profile.ReadProjects();
         var project = Project(data);
@@ -197,7 +182,6 @@ public sealed class SprintsPage : WorkspaceView
             ["pts"] = tasks.Sum(task => (int?)task["estimate"] ?? 0),
             ["donePts"] = completed.Sum(task => (int?)task["estimate"] ?? 0)
         };
-        sprint["retro"] = new JsonObject { ["well"] = well.Trim(), ["improve"] = improve.Trim(), ["actions"] = actions.Trim() };
         foreach (var task in tasks.Except(completed))
         {
             task["sprintId"] = "";

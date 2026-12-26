@@ -150,7 +150,7 @@ public partial class MainPage
         var rows = new VerticalStackLayout { Spacing = 0 };
         var clear = ActionButton("Clear all", async () =>
         {
-            if (!await DisplayAlertAsync("Clear operation history", "Clear the history of all operations?", "Clear", "Cancel") || !profile.IsUnlocked)
+            if (!await ShowAlertAsync("Clear operation history", "Clear the history of all operations?", "Clear", "Cancel") || !profile.IsUnlocked)
                 return;
             try
             {

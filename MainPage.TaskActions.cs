@@ -58,7 +58,7 @@ public partial class MainPage
             if (!DialogOverlay.IsVisible || !DialogContent.IsEnabled)
                 return;
             args.Handled = true;
-            CloseDialog();
+            DismissDialog();
         };
         root.KeyboardAccelerators.Add(escape);
     }
@@ -98,6 +98,53 @@ public partial class MainPage
         .ThenByDescending(ProjectPriority);
 
     private Action? cancelEditor;
+    private Action<bool>? finishConfirmation;
+
+    internal Task<bool> ShowAlertAsync(string title, string message, string accept, string? cancel = null)
+    {
+        if (finishConfirmation != null || !DialogContent.IsEnabled || !profile.IsUnlocked)
+            return Task.FromResult(false);
+
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var restoreEditor = DialogOverlay.IsVisible;
+        var previousTitle = DialogTitle.Text;
+        var previousWidth = DialogCard.MaximumWidthRequest;
+        finishConfirmation = accepted =>
+        {
+            finishConfirmation = null;
+            ConfirmationContent.IsVisible = false;
+            ConfirmationMessage.Text = "";
+            DialogOverlay.IsVisible = restoreEditor;
+            DialogContent.IsVisible = true;
+            DialogTitle.Text = previousTitle;
+            DialogCard.MaximumWidthRequest = previousWidth;
+            PositionDialog(Width, Height);
+            if (restoreEditor) DialogClose.Focus();
+            completion.TrySetResult(accepted);
+        };
+
+        // Keep the editor mounted so cancellation preserves unsaved fields.
+        DialogContent.IsVisible = false;
+        DialogTitle.Text = title;
+        DialogCard.MaximumWidthRequest = 480;
+        PositionDialog(Width, Height);
+        ConfirmationMessage.Text = message;
+        ConfirmationCancel.Text = cancel;
+        ConfirmationCancel.IsVisible = cancel != null;
+        ConfirmationAccept.Text = accept;
+        ConfirmationContent.IsVisible = true;
+        DialogOverlay.IsVisible = true;
+        (cancel is null ? ConfirmationAccept : ConfirmationCancel).Focus();
+        _ = ConfirmationContent.ScrollToAsync(0, 0, false);
+        return completion.Task;
+    }
+
+    private void DismissDialog()
+    {
+        if (finishConfirmation is { } finish) finish(false);
+        else CloseDialog();
+    }
+
     private TaskCompletionSource<string?>? pendingPrompt;
 
     internal Task<string?> PromptFieldAsync(string title, string label, string accept,
@@ -171,6 +218,7 @@ public partial class MainPage
 
     private void ShowDialog(string title, double maxWidth, params View[] controls)
     {
+        finishConfirmation?.Invoke(false);
         if (pendingPrompt is not null)
             CloseDialog();
         CancelPendingView();
@@ -217,6 +265,7 @@ public partial class MainPage
 
     private void CloseDialog()
     {
+        finishConfirmation?.Invoke(false);
         CancelPendingView();
         DialogOverlay.IsVisible = false;
         DialogBody.Children.Clear();
@@ -233,7 +282,7 @@ public partial class MainPage
     private void OnDialogDismiss(object? sender, TappedEventArgs e)
     {
         if (DialogContent.IsEnabled)
-            CloseDialog();
+            DismissDialog();
     }
 
     private void PositionDialog(double width, double height)
@@ -287,7 +336,7 @@ public partial class MainPage
         {
             footer.Add(ActionButton("Delete", async () =>
             {
-                if (!await DisplayAlertAsync("Delete task", "Delete this task?", "Delete", "Cancel") || !profile.IsUnlocked)
+                if (!await ShowAlertAsync("Delete task", "Delete this task?", "Delete", "Cancel") || !profile.IsUnlocked)
                     return;
                 try
                 {
@@ -326,7 +375,7 @@ public partial class MainPage
                         (slug.Length == 0 ? "" : "-" + slug[..Math.Min(slug.Length, 40)]);
                     try
                     {
-                        if (!await DisplayAlertAsync("Start branch", $"Switch to {name} and move this task to In progress?", "Start", "Cancel") ||
+                        if (!await ShowAlertAsync("Start branch", $"Switch to {name} and move this task to In progress?", "Start", "Cancel") ||
                             !await AllowWorkInProgress(task, "doing"))
                             return;
                         DialogContent.IsEnabled = false;
@@ -434,7 +483,7 @@ public partial class MainPage
         var current = Records(data, "projects").SelectMany(project => Records(project, "tasks"))
             .Count(item => Field(item, "status") == "doing");
         return limit <= 0 || current < limit ? Task.FromResult(true) :
-            DisplayAlertAsync("Work in progress limit", $"You already have {current} tasks in progress across all projects (limit {limit}).",
+            ShowAlertAsync("Work in progress limit", $"You already have {current} tasks in progress across all projects (limit {limit}).",
                 "Move anyway", "Cancel");
     }
 

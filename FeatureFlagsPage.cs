@@ -158,7 +158,7 @@ public sealed class FeatureFlagsPage : WorkspaceView
     private async void Delete(object? sender, EventArgs e)
     {
         if (flags.SelectedItem is not Choice choice ||
-            !await Host.DisplayAlertAsync("Delete feature flag", $"Delete {choice.Name}?", "Delete", "Cancel"))
+            !await ShowAlertAsync("Delete feature flag", $"Delete {choice.Name}?", "Delete", "Cancel"))
             return;
         try
         {
@@ -180,7 +180,7 @@ public sealed class FeatureFlagsPage : WorkspaceView
         {
             var pattern = path.Text?.Trim() ?? "";
             var files = FeatureFlags.BuildFiles(Project(profile.ReadProjects()), pattern);
-            if (!await Host.DisplayAlertAsync("Write feature flags", string.Join("\n", files.Keys), "Write files", "Cancel"))
+            if (!await ShowAlertAsync("Write feature flags", string.Join("\n", files.Keys), "Write files", "Cancel"))
                 return;
             var data = profile.ReadProjects();
             files = FeatureFlags.BuildFiles(Project(data), pattern);

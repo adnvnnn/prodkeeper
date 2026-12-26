@@ -85,7 +85,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         {
             if (items.SelectedItem is not Choice choice)
                 return;
-            if (!await Host.DisplayAlertAsync("Delete configuration", $"Delete \"{choice.Name}\"? The history is kept.", "Delete", "Cancel"))
+            if (!await ShowAlertAsync("Delete configuration", $"Delete \"{choice.Name}\"? The history is kept.", "Delete", "Cancel"))
                 return;
             try
             {
@@ -440,7 +440,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
 
         var operation = Current;
         if (operation.Kind == "dbupdate" &&
-            !await Host.DisplayAlertAsync("Run database update", "Apply the saved database update command?", "Run update", "Cancel"))
+            !await ShowAlertAsync("Run database update", "Apply the saved database update command?", "Run update", "Cancel"))
             return;
         if (operation.Kind == "database-restore")
         {
@@ -559,7 +559,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
             if (active?.IsCancellationRequested != false || !IsLoaded)
                 return false;
             if (!requireName)
-                return await Host.DisplayAlertAsync("Approve deployment", message, "Deploy", "Cancel");
+                return await ShowAlertAsync("Approve deployment", message, "Deploy", "Cancel");
             var answer = await PromptAsync("Approve deployment", message + "\nType the target name to authorize deployment.",
                 validate: text => text.Trim() == target ? null : "The target name does not match.");
             return string.Equals(answer?.Trim(), target, StringComparison.Ordinal);

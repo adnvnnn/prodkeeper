@@ -204,6 +204,15 @@
                     <ScrollView x:Name="DialogContent" Grid.Row="1" Orientation="Vertical">
                         <VerticalStackLayout x:Name="DialogBody" Spacing="12" />
                     </ScrollView>
+                    <ScrollView x:Name="ConfirmationContent" Grid.Row="1" IsVisible="False" Orientation="Vertical">
+                        <VerticalStackLayout Spacing="12">
+                            <Label x:Name="ConfirmationMessage" LineBreakMode="WordWrap" />
+                            <HorizontalStackLayout HorizontalOptions="End" Margin="0,8,0,0" Spacing="8">
+                                <Button x:Name="ConfirmationCancel" Style="{StaticResource NavButton}" Clicked="OnCancelDialog" />
+                                <Button x:Name="ConfirmationAccept" Style="{StaticResource DialogPrimary}" Clicked="OnConfirmDialog" />
+                            </HorizontalStackLayout>
+                        </VerticalStackLayout>
+                    </ScrollView>
                 </Grid>
             </Border>
         </Grid>

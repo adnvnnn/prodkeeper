@@ -322,7 +322,7 @@ public partial class MainPage : ContentPage
 
     private async void OnRestorePrevious(object? sender, EventArgs e)
     {
-        if (!profile.IsUnlocked || !await DisplayAlertAsync("Import previous profile",
+        if (!profile.IsUnlocked || !await ShowAlertAsync("Import previous profile",
                 "Replace the open profile with your previous data? ProdKeeper will save an encrypted copy of the current profile first.",
                 "Continue", "Cancel"))
             return;
@@ -375,7 +375,6 @@ public partial class MainPage : ContentPage
         try
         {
             var password = Password.Text ?? "";
-            Password.Text = "";
             if (password.Length == 0)
                 throw new ArgumentException("Enter the master password.");
             await action(password);
@@ -395,7 +394,8 @@ public partial class MainPage : ContentPage
         finally
         {
             Password.IsPassword = ConfirmPassword.IsPassword = true;
-            Password.Text = ConfirmPassword.Text = "";
+            if (profile.IsUnlocked)
+                Password.Text = ConfirmPassword.Text = "";
             LoginPanel.IsEnabled = true;
         }
     }
@@ -492,7 +492,7 @@ public partial class MainPage : ContentPage
         {
             var prompt = $"Delete “{target.Label}” and its tasks, sprints and settings? This cannot be undone. " +
                 "Subprojects move up one level. Local files, operation history and vault entries are kept.";
-            if (!await DisplayAlertAsync("Delete project", prompt, "Delete", "Cancel") ||
+            if (!await ShowAlertAsync("Delete project", prompt, "Delete", "Cancel") ||
                 !profile.IsUnlocked || editingProject != target || !DialogOverlay.IsVisible)
                 return;
 
@@ -595,7 +595,9 @@ public partial class MainPage : ContentPage
         row.Add(eye);
     }
 
-    private void OnCancelDialog(object? sender, EventArgs e) => CloseDialog();
+    private void OnCancelDialog(object? sender, EventArgs e) => DismissDialog();
+
+    private void OnConfirmDialog(object? sender, EventArgs e) => finishConfirmation?.Invoke(true);
 
     private async void OnBrowseRepository(object? sender, EventArgs e)
     {
@@ -703,7 +705,7 @@ public partial class MainPage : ContentPage
     private async void OnDeleteVault(object? sender, EventArgs e)
     {
         if (VaultEntries.SelectedItem is not Choice choice ||
-            !await DisplayAlertAsync("Delete vault entry", $"Delete {choice.Label}?", "Delete", "Cancel"))
+            !await ShowAlertAsync("Delete vault entry", $"Delete {choice.Label}?", "Delete", "Cancel"))
             return;
 
         try

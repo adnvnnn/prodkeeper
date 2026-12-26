@@ -47,7 +47,7 @@ public static class AlertCenter
                     end.Date >= DateTime.Today)
                     continue;
                 var days = (DateTime.Today - end.Date).Days;
-                Add("warn", $"Sprint \"{ProjectOperations.Text(sprint, "name")}\" ended {days} day{(days == 1 ? "" : "s")} ago — close it and run the retro", "tasks");
+                Add("warn", $"Sprint \"{ProjectOperations.Text(sprint, "name")}\" ended {days} day{(days == 1 ? "" : "s")} ago — close the sprint", "tasks");
             }
 
             JsonObject? LastRun(string kind, string refId) => history.FirstOrDefault(entry =>

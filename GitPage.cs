@@ -84,7 +84,7 @@ public sealed class GitPage : WorkspaceView
         try
         {
             if (confirm &&
-                !await Host.DisplayAlertAsync(command, $"Run this Git operation in {directory}?", "Continue", "Cancel"))
+                !await ShowAlertAsync(command, $"Run this Git operation in {directory}?", "Continue", "Cancel"))
                 return;
             var result = await GitStatus.RunAsync(directory, command, name, request.Token);
             WorkspaceStyle.SetOutput(output, result.Length == 0 ? "Completed." : result);

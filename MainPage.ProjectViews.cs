@@ -212,7 +212,7 @@ public partial class MainPage
     {
         if (string.IsNullOrWhiteSpace(path))
         {
-            await DisplayAlertAsync("No project folder", "Set the local repository path in Edit project.", "OK");
+            await ShowAlertAsync("No project folder", "Set the local repository path in Edit project.", "OK");
             return;
         }
         try
@@ -221,7 +221,7 @@ public partial class MainPage
                 return;
         }
         catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
-        await DisplayAlertAsync("Could not open folder", "Check the local repository path in Edit project.", "OK");
+        await ShowAlertAsync("Could not open folder", "Check the local repository path in Edit project.", "OK");
     }
 
     private void SetSectionContent(View? content)

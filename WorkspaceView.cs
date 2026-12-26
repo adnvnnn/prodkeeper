@@ -4,6 +4,9 @@ public abstract class WorkspaceView(ContentPage host) : ContentView
 {
     protected ContentPage Host { get; } = host;
 
+    protected Task<bool> ShowAlertAsync(string title, string message, string accept, string cancel) =>
+        ((MainPage)Host).ShowAlertAsync(title, message, accept, cancel);
+
     protected readonly Label FormError = new() { Style = WorkspaceStyle.Get("DialogMessage"), Text = "" };
 
     protected Task<string?> PromptAsync(string title, string label, string accept = "OK",

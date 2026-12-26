@@ -236,7 +236,7 @@ public sealed class GitHubPage : WorkspaceView
             var name = title.Text?.Trim() ?? "";
             var notes = body.Text ?? "";
             var flag = option.IsChecked;
-            if (index >= 3 && !await Host.DisplayAlertAsync(command, $"Apply this action to {repo}?", "Continue", "Cancel"))
+            if (index >= 3 && !await ShowAlertAsync(command, $"Apply this action to {repo}?", "Continue", "Cancel"))
                 return;
             request.Token.ThrowIfCancellationRequested();
 
