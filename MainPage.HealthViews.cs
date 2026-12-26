@@ -16,7 +16,9 @@ public partial class MainPage
                 Actions(ActionButton("Open Operations", () => ShowProjectTab("settings", "health"), "PrimaryButton")));
 
         var data = project.Root;
-        return Stack(environments.Select(endpoint =>
+        var healthy = 0;
+        var failed = 0;
+        var cards = environments.Select(endpoint =>
         {
             var checkId = Field(endpoint, "id");
             var target = Field(endpoint, "checkUrl");
@@ -25,6 +27,11 @@ public partial class MainPage
             var name = Field(endpoint, "name", target);
             var samples = (data["checks"]?[checkId] as JsonArray ?? []).OfType<JsonObject>().ToArray();
             var result = samples.LastOrDefault();
+            var isHealthy = (bool?)result?["ok"] == true;
+            if (isHealthy) healthy++;
+            else if (result is not null) failed++;
+            var lastCheck = result is not null && long.TryParse(Field(result, "t"), out var last) && last is > 0 and <= 253402300799999
+                ? DateTimeOffset.FromUnixTimeMilliseconds(last).ToLocalTime().ToString("g") : "";
             var metrics = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 10 };
             View Metric(string label, string value) =>
                 new VerticalStackLayout { Spacing = 3, Children = { Caption(label), new Label { Text = value, FontAttributes = FontAttributes.Bold } } };
@@ -33,7 +40,7 @@ public partial class MainPage
             metrics.Add(Metric("Response time", result is null ? "—" : $"{Field(result, "ms", "0")} ms"), 1);
             metrics.Add(Metric($"Uptime ({samples.Length} checks)", samples.Length == 0 ? "—" :
                 $"{100d * samples.Count(item => (bool?)item["ok"] == true) / samples.Length:F1}%"), 2);
-            var track = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
+            var track = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, IsVisible = samples.Length > 0 };
             foreach (var sample in samples.TakeLast(36))
             {
                 var ok = (bool?)sample["ok"] == true;
@@ -46,8 +53,7 @@ public partial class MainPage
                 bar.WidthRequest = 11;
                 bar.Margin = new Thickness(0, 0, 3, 4);
                 bar.BorderWidth = 0;
-                bar.SetAppThemeColor(Button.BackgroundColorProperty, Color.FromArgb(ok ? "#138A5A" : "#D62C3B"),
-                    Color.FromArgb(ok ? "#3ECF8E" : "#F0525F"));
+                ApplyStatusColor(bar, Button.BackgroundColorProperty, ok ? "ok" : "fail");
                 SemanticProperties.SetDescription(bar, $"{status}, {stamp}");
                 ToolTipProperties.SetText(bar, $"{stamp} · {status} · {detail}");
                 track.Children.Add(bar);
@@ -56,9 +62,10 @@ public partial class MainPage
             check.Clicked += async (_, _) =>
             {
                 check.IsEnabled = false;
+                check.Text = "Checking…";
                 try { await CheckWebsite(id, endpoint); }
-                catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
-                finally { check.IsEnabled = true; }
+                catch (Exception error) { ShowToast(error.Message, "fail"); }
+                finally { check.Text = "Check now"; check.IsEnabled = true; }
             };
             var actions = new List<View> { check };
             if (Uri.TryCreate(Field(endpoint, "url"), UriKind.Absolute, out var address) &&
@@ -66,12 +73,20 @@ public partial class MainPage
                 actions.Add(ActionButton("Open site", async () =>
                 {
                     try { await Launcher.Default.OpenAsync(address); }
-                    catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+                    catch (Exception error) { ShowToast(error.Message, "fail"); }
                 }));
-            var summary = result is null ? Caption(target) : (bool?)result["ok"] == true
-                ? ResultLabel("ok", $"Healthy · {target}") : ResultLabel("fail", $"Check failed · {target}");
-            return Section(name, summary, metrics, track, Actions(actions.ToArray()));
-        }).ToArray());
+            var statusText = result is null ? "Not checked" : isHealthy ? "Healthy" : "Check failed";
+            var summary = ResultLabel(result is null ? "cancel" : isHealthy ? "ok" : "fail",
+                lastCheck.Length == 0 ? statusText : $"{statusText} · Last checked {lastCheck}");
+            var url = Caption(target);
+            url.IsVisible = name != target;
+            url.LineBreakMode = LineBreakMode.CharacterWrap;
+            return Section(name, summary, url, Divider(), metrics, track, Actions(actions.ToArray()));
+        }).ToArray();
+        var totals = Actions(ResultLabel("ok", $"{healthy} healthy"), ResultLabel("fail", $"{failed} failed"),
+            ResultLabel("cancel", $"{cards.Length - healthy - failed} unchecked"));
+        return Stack(Toolbar(totals, ActionButton("Configure checks", () => ShowProjectTab("settings", "health"))),
+            AdaptiveGrid(cards, 550));
     }
 
     private async Task CheckWebsite(string projectId, JsonObject endpoint, bool recordHistory = true)
