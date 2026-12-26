@@ -2,7 +2,7 @@ using ProdKeeper.Core;
 
 namespace ProdKeeper;
 
-public sealed class GitPage : WorkspaceView
+public sealed partial class GitPage : WorkspaceView
 {
     private readonly List<Button> actions = [];
     private readonly List<Button> tabs = [];
@@ -30,13 +30,16 @@ public sealed class GitPage : WorkspaceView
         Button ActionButton(string command, string? field = null, string? caption = null)
         {
             var button = new Button { Text = caption ?? command };
+            commands[command] = button;
             if (command is "Delete merged branch" or "Abort merge")
                 button.Style = WorkspaceStyle.Get("DangerButton");
             button.Clicked += async (_, _) =>
             {
-                if (active is not null)
+                if (active is not null || preparing)
                     return;
                 var name = "";
+                if (command is "Abort merge" or "Finish merge")
+                    name = operation;
                 if (command == "Mark resolved")
                 {
                     if (conflicts.SelectedItem is not string path)
@@ -57,10 +60,13 @@ public sealed class GitPage : WorkspaceView
             return button;
         }
 
-        foreach (var view in new[] { "Status", "Branches", "Recent commits", "Tags" })
+        foreach (var view in new[] { "Status", "Branches", "Recent commits", "Stashes", "Tags" })
         {
             var tab = new Button { Text = view };
-            tab.Clicked += async (_, _) => await Execute(view, "", false, notify: false);
+            tab.Clicked += async (_, _) =>
+            {
+                if (!preparing) await Execute(view, "", false, notify: false);
+            };
             tabs.Add(tab);
             actions.Add(tab);
         }
@@ -70,6 +76,8 @@ public sealed class GitPage : WorkspaceView
         branches = WorkspaceStyle.Actions(
             ActionButton("Switch branch"),
             ActionButton("Track remote branch"),
+            Tool("Compare branches", Compare),
+            Tool("Rename branch", Rename),
             ActionButton("Merge branch"),
             ActionButton("Delete merged branch"));
         resolve = ActionButton("Mark resolved");
@@ -77,14 +85,21 @@ public sealed class GitPage : WorkspaceView
         resolve.Style = finish.Style = WorkspaceStyle.Get("PrimaryButton");
         openFile.Clicked += (_, _) => OpenConflict();
         actions.Add(openFile);
-        mergePanel = WorkspaceStyle.Section("Merge in progress", mergeHint,
+        mergePanel = WorkspaceStyle.Section("", operationTitle, mergeHint,
             WorkspaceStyle.Field(conflicts, "Conflicted file"),
-            WorkspaceStyle.Actions(openFile, resolve, finish, ActionButton("Abort merge")));
+            WorkspaceStyle.Actions(Tool("Resolve conflicts", ResolveConflicts), openFile, resolve, finish, ActionButton("Abort merge")));
         mergePanel.IsVisible = false;
         tags = WorkspaceStyle.Actions(ActionButton("Create tag", "Tag name"), ActionButton("Push tag", "Tag name"));
-        var commit = new Button { Text = "Commit selected…" };
+        var commit = new Button { Text = "Commit…" };
         commit.Clicked += async (_, _) => await OpenCommit();
         actions.Add(commit);
+        commands["Commit"] = commit;
+        statusTools = WorkspaceStyle.Actions(Tool("Incoming", Incoming), Tool("Outgoing", Outgoing),
+            Tool("Stash changes", Stash), Tool("Discard changes", Discard, true), Tool("Undo last commit", Undo, true));
+        historyTools = WorkspaceStyle.Actions(Tool("View commit", History), Tool("Cherry-pick", () => HistoryAction("Cherry-pick")),
+            Tool("Revert", () => HistoryAction("Revert")));
+        stashTools = WorkspaceStyle.Actions(Tool("Save stash", Stash), Tool("View stash", () => StashAction("View stash")),
+            Tool("Apply stash", () => StashAction("Apply stash")), Tool("Drop stash", () => StashAction("Drop stash"), true));
         mergePanel.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(IsVisible))
@@ -97,8 +112,7 @@ public sealed class GitPage : WorkspaceView
             Spacing = 4,
             Children =
             {
-                new Label { Text = "Repository", FontAttributes = FontAttributes.Bold },
-                WorkspaceStyle.Caption(directory, 13)
+                repoTitle, WorkspaceStyle.Caption(directory, 13), tracking, changed
             }
         };
         progress = WorkspaceStyle.Toolbar(heading, cancel, embedded: true);
@@ -108,17 +122,25 @@ public sealed class GitPage : WorkspaceView
                 ActionButton("Fetch"), ActionButton("Pull"), ActionButton("Push"), commit, create)),
             mergePanel,
             WorkspaceStyle.Section("", WorkspaceStyle.Tabs(tabs.ToArray()), WorkspaceStyle.Divider(),
-                branches, tags, progress, WorkspaceStyle.Output(output)));
+                statusTools, historyTools, stashTools, branches, tags, progress, WorkspaceStyle.Output(output), graph));
         Loaded += async (_, _) =>
         {
+            observedWindow = Window;
+            if (observedWindow != null) observedWindow.Activated += OnActivated;
             if (active is null)
                 await Execute("Status", "", false, notify: false);
+        };
+        Unloaded += (_, _) =>
+        {
+            if (observedWindow != null) observedWindow.Activated -= OnActivated;
+            observedWindow = null;
+            Deactivate();
         };
     }
 
     private async Task OpenCommit()
     {
-        if (active is not null)
+        if (active is not null || preparing)
             return;
         using var request = new CancellationTokenSource();
         active = request;
@@ -134,69 +156,236 @@ public sealed class GitPage : WorkspaceView
         finally { active = null; }
     }
 
+    private static Label DiffPreview(string patch)
+    {
+        var label = new Label { FontFamily = "Consolas", FontSize = 12.5, LineBreakMode = LineBreakMode.CharacterWrap };
+        if (patch.Contains("\nGIT binary patch\n", StringComparison.Ordinal))
+            return WorkspaceStyle.Caption("Binary file · Whole file only");
+        var diff = new FormattedString();
+        var truncated = patch.Length > 8000;
+        var inHunk = false;
+        foreach (var line in patch[..Math.Min(8000, patch.Length)].TrimEnd('\n').Split('\n'))
+        {
+            var header = line.StartsWith("@@ ", StringComparison.Ordinal);
+            inHunk |= header;
+            if (!inHunk && (line.StartsWith("diff --git ") || line.StartsWith("index ") ||
+                line.StartsWith("--- ") || line.StartsWith("+++ ")))
+                continue;
+            var span = new Span { Text = line + "\n", FontFamily = "Consolas", FontSize = 12.5 };
+            if (inHunk && (line.StartsWith('+') || line.StartsWith('-')))
+                WorkspaceStyle.ApplyStatusColor(span, Span.TextColorProperty, line.StartsWith('+') ? "ok" : "fail");
+            else if (header)
+                WorkspaceStyle.ApplyStatusColor(span, Span.TextColorProperty, "neutral");
+            diff.Spans.Add(span);
+        }
+        if (truncated)
+            diff.Spans.Add(new Span { Text = "… Preview shortened. The full change will be included." });
+        label.FormattedText = diff;
+        return label;
+    }
+
     private void ShowCommit(GitSelection selection)
     {
-        var files = new Picker { ItemsSource = selection.Files.Select(f => f.Label).ToArray() };
-        var preview = new VerticalStackLayout { Spacing = 6 };
+        var files = selection.Files;
+        var list = new VerticalStackLayout { Spacing = 2 };
+        var preview = new VerticalStackLayout { Spacing = 8 };
+        var fileScroll = new ScrollView { Content = list };
+        var diffScroll = new ScrollView { Content = preview };
         var message = new Entry();
-        var submit = new Button { Text = "Commit" };
-        var summary = WorkspaceStyle.Caption("No changes selected");
+        var submit = new Button { Text = "Commit", IsEnabled = false };
+        var summary = WorkspaceStyle.Caption("No files selected", 13);
+        var all = new CheckBox { WidthRequest = 32, MinimumWidthRequest = 0 };
+        var push = new CheckBox { WidthRequest = 32, MinimumWidthRequest = 0 };
+        SemanticProperties.SetDescription(all, "All changes");
+        var allLabel = new Label { Text = "All changes", FontSize = 13, VerticalOptions = LayoutOptions.Center };
+        allLabel.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => all.IsChecked = !all.IsChecked) });
+        var path = new Label { FontAttributes = FontAttributes.Bold, FontSize = 13, LineBreakMode = LineBreakMode.MiddleTruncation, MaxLines = 1 };
+        var errorLabel = new Label { Style = WorkspaceStyle.Get("DialogMessage"), Text = "" };
+        var rows = new List<Border>();
+        var indicators = new List<Label>();
         var closed = false;
+        var current = -1;
+        var version = 0;
+
+        void UpdateIndicator(int index)
+        {
+            var file = files[index];
+            var selected = file.Selected.Count;
+            indicators[index].Text = all.IsChecked || selected == file.Parts.Length && selected > 0
+                ? "✓" : selected == 0 ? "" : $"{selected}/{file.Parts.Length}";
+        }
 
         void UpdateSummary()
         {
-            var included = selection.Files.Where(f => f.Selected.Count > 0)
-                .Select(f => $"{f.Path} ({f.Selected.Count}/{f.Parts.Length})").ToArray();
-            summary.Text = included.Length == 0 ? "No changes selected" : string.Join("\n", included);
-            submit.IsEnabled = included.Length > 0;
+            var count = all.IsChecked ? files.Length : files.Count(f => f.Selected.Count > 0);
+            summary.Text = count == 1 ? "1 file selected" : $"{count} files selected";
+            submit.IsEnabled = count > 0;
+            submit.Text = push.IsChecked ? "Commit & push" : all.IsChecked ? "Commit all" : "Commit";
         }
 
-        files.SelectedIndexChanged += async (_, _) =>
+        async Task SelectFile(int index)
         {
-            var index = files.SelectedIndex;
-            preview.Children.Clear();
-            FormError.Text = "";
-            if (index < 0)
-                return;
-            var file = selection.Files[index];
+            var request = ++version;
+            if (current >= 0)
+                rows[current].BackgroundColor = Colors.Transparent;
+            current = index;
+            rows[index].SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#DBDEE4"), Color.FromArgb("#545457"));
+            var file = files[index];
+            path.Text = file.Path;
+            ToolTipProperties.SetText(path, file.Path);
+            preview.Clear();
+            preview.Add(WorkspaceStyle.Caption("Loading changes…"));
             try
             {
-                await selection.Preview(file, default);
-                if (closed || files.SelectedIndex != index)
+                if (all.IsChecked)
+                {
+                    var patch = await selection.PreviewAll(file, default);
+                    if (closed || request != version)
+                        return;
+                    preview.Clear();
+                    preview.Add(WorkspaceStyle.Caption("Includes all saved changes, staged and unstaged."));
+                    preview.Add(DiffPreview(patch));
+                    if (diffScroll.IsLoaded)
+                        await diffScroll.ScrollToAsync(0, 0, false);
                     return;
+                }
+                await selection.Preview(file, default);
+                if (closed || request != version)
+                    return;
+                preview.Clear();
                 var boxes = new List<CheckBox>();
                 if (file.Parts.Length > 1)
-                    preview.Add(WorkspaceStyle.Actions(
-                        CommandButton("Select file", () => boxes.ForEach(b => b.IsChecked = true)),
-                        CommandButton("Clear file", () => boxes.ForEach(b => b.IsChecked = false))));
+                {
+                    var toggle = CommandButton("Select file", () =>
+                    {
+                        var include = file.Selected.Count < file.Parts.Length;
+                        foreach (var box in boxes)
+                            box.IsChecked = include;
+                    });
+                    toggle.Style = WorkspaceStyle.Get("NavButton");
+                    toggle.HorizontalOptions = LayoutOptions.Start;
+                    toggle.Text = file.Selected.Count == file.Parts.Length ? "Clear file" : "Select file";
+                    preview.Add(toggle);
+                }
                 for (var i = 0; i < file.Parts.Length; i++)
                 {
                     var part = i;
-                    var title = file.Parts.Length == 1 ? "Include file" : $"Include change {i + 1}";
-                    var box = new CheckBox { IsChecked = file.Selected.Contains(i) };
+                    var title = file.Parts.Length == 1 ? "Include file" : $"Change {i + 1} of {file.Parts.Length}";
+                    var box = new CheckBox { WidthRequest = 32, MinimumWidthRequest = 0, IsChecked = file.Selected.Contains(i) };
                     boxes.Add(box);
                     SemanticProperties.SetDescription(box, title);
                     box.CheckedChanged += (_, e) =>
                     {
                         if (e.Value) file.Selected.Add(part);
                         else file.Selected.Remove(part);
+                        UpdateIndicator(index);
                         UpdateSummary();
+                        if (preview.Children[0] is Button toggle)
+                            toggle.Text = file.Selected.Count == file.Parts.Length ? "Clear file" : "Select file";
                     };
-                    preview.Add(WorkspaceStyle.Actions(box, new Label { Text = title, VerticalOptions = LayoutOptions.Center }));
-                    var text = file.Parts[i];
-                    if (text.Contains("\nGIT binary patch\n", StringComparison.Ordinal))
-                        text = "Binary file";
-                    if (text.Length > 8000)
-                        text = text[..8000] + "\n… Preview truncated. Selection includes the full change.";
-                    preview.Add(WorkspaceStyle.Output(new Label { FontFamily = "Consolas", Text = text }));
+                    if (i > 0)
+                        preview.Add(WorkspaceStyle.Divider());
+                    var caption = new Label { Text = title, FontAttributes = FontAttributes.Bold, FontSize = 13, VerticalOptions = LayoutOptions.Center };
+                    caption.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => box.IsChecked = !box.IsChecked) });
+                    preview.Add(new HorizontalStackLayout { Spacing = 4, Children = { box, caption } });
+                    preview.Add(DiffPreview(file.Parts[i]));
+                }
+                if (diffScroll.IsLoaded)
+                    await diffScroll.ScrollToAsync(0, 0, false);
+            }
+            catch (Exception error)
+            {
+                if (closed || request != version) return;
+                preview.Clear();
+                preview.Add(WorkspaceStyle.ResultLabel("fail", error.Message));
+            }
+        }
+
+        for (var i = 0; i < files.Length; i++)
+        {
+            var index = i;
+            var file = files[i];
+            var indicator = WorkspaceStyle.ResultLabel("ok", "");
+            indicator.VerticalOptions = LayoutOptions.Center;
+            indicators.Add(indicator);
+            var name = new Label { Text = Path.GetFileName(file.Path), FontSize = 13, MaxLines = 1, LineBreakMode = LineBreakMode.MiddleTruncation };
+            var state = WorkspaceStyle.Caption(file.New ? "New" : file.Staged ? "Staged" : "Unstaged");
+            var folder = Path.GetDirectoryName(file.Path);
+            if (!string.IsNullOrEmpty(folder)) state.Text += $" · {folder}";
+            state.MaxLines = 1;
+            state.LineBreakMode = LineBreakMode.MiddleTruncation;
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitionCollection(new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)), ColumnSpacing = 6 };
+            row.Add(new VerticalStackLayout { Spacing = 2, Children = { name, state } });
+            row.Add(indicator, 1);
+            var item = new Border { Content = row, StrokeThickness = 0, Padding = new Thickness(10, 7),
+                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 8 }, BackgroundColor = Colors.Transparent };
+            ToolTipProperties.SetText(item, file.Label);
+            SemanticProperties.SetDescription(item, file.Label);
+            var tap = new TapGestureRecognizer();
+            tap.Tapped += async (_, _) => await SelectFile(index);
+            item.GestureRecognizers.Add(tap);
+            rows.Add(item);
+            list.Add(item);
+        }
+
+        var left = WorkspaceStyle.Panel(fileScroll, new Thickness(4), raised: true);
+        var right = WorkspaceStyle.Panel(diffScroll, new Thickness(12, 6), raised: true);
+        var fileTitle = new Label { Text = $"Changed files ({files.Length})", FontSize = 13, FontAttributes = FontAttributes.Bold };
+        var panes = new Grid { ColumnSpacing = 12, RowSpacing = 8 };
+        panes.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(0.34, GridUnitType.Star)));
+        panes.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(0.66, GridUnitType.Star)));
+        panes.Add(new VerticalStackLayout { Spacing = 6, Children = { fileTitle, left } });
+        var changes = new VerticalStackLayout { Spacing = 6, Children = { path, right } };
+        panes.Add(changes, 1);
+        void Arrange()
+        {
+            var compact = panes.Width > 0 && panes.Width < 610;
+            if (compact != (panes.RowDefinitions.Count == 2))
+            {
+                panes.RowDefinitions.Clear();
+                Grid.SetColumnSpan((View)panes.Children[0], compact ? 2 : 1);
+                Grid.SetColumnSpan(changes, compact ? 2 : 1);
+                Grid.SetColumn(changes, compact ? 0 : 1);
+                Grid.SetRow(changes, compact ? 1 : 0);
+                if (compact)
+                {
+                    panes.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                    panes.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
                 }
             }
-            catch (Exception error) { if (!closed && files.SelectedIndex == index) ShowError(error); }
+            var height = Math.Clamp(Host.Height - 350, 220, 460);
+            left.HeightRequest = compact ? 116 : height;
+            right.HeightRequest = compact ? Math.Max(160, height - 140) : height;
+        }
+        panes.SizeChanged += (_, _) => Arrange();
+        void Resize(object? sender, EventArgs args) => Arrange();
+        panes.Loaded += (_, _) => Host.SizeChanged += Resize;
+        panes.Unloaded += (_, _) => Host.SizeChanged -= Resize;
+        Arrange();
+        all.CheckedChanged += async (_, _) =>
+        {
+            for (var i = 0; i < files.Length; i++)
+                UpdateIndicator(i);
+            UpdateSummary();
+            errorLabel.Text = "";
+            await SelectFile(current);
         };
-        var errorLabel = new Label { Style = WorkspaceStyle.Get("DialogMessage"), Text = "" };
-        var form = WorkspaceStyle.Stack(WorkspaceStyle.Field(files, "Changed file"),
-            WorkspaceStyle.Caption("Select changes across files. For staged files, only staged changes are shown."),
-            WorkspaceStyle.Field(message, "Commit message"), summary, errorLabel, EditorFooter(submit), preview);
+        summary.VerticalOptions = LayoutOptions.Center;
+        var scope = new HorizontalStackLayout { Spacing = 6, Children = { all, allLabel, summary } };
+        var pushLabel = new Label { Text = "Commit & push", FontSize = 13, VerticalOptions = LayoutOptions.Center };
+        SemanticProperties.SetDescription(push, pushLabel.Text);
+        pushLabel.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => push.IsChecked = !push.IsChecked) });
+        var remote = new Picker { ItemsSource = repo?.Remotes, IsVisible = false };
+        if (repo?.Remotes.Length == 1) remote.SelectedIndex = 0;
+        var pushRow = new HorizontalStackLayout { Spacing = 6, Children = { push, pushLabel }, IsVisible = repo?.CanPush == true };
+        push.CheckedChanged += (_, _) =>
+        {
+            remote.IsVisible = push.IsChecked && repo?.Tracking == false;
+            UpdateSummary();
+        };
+        var form = WorkspaceStyle.Stack(panes, WorkspaceStyle.Field(message, "Commit message"), pushRow,
+            WorkspaceStyle.Field(remote, "Publish branch to"),
+            errorLabel, WorkspaceStyle.Toolbar(scope, EditorFooter(submit), embedded: true));
         submit.Clicked += async (_, _) =>
         {
             if (string.IsNullOrWhiteSpace(message.Text))
@@ -205,12 +394,26 @@ public sealed class GitPage : WorkspaceView
                 return;
             }
             var host = (MainPage)Host;
+            var publish = push.IsChecked ? repo : null;
+            var target = remote.SelectedItem as string;
+            if (publish != null)
+            {
+                if (!publish.Tracking && target == null)
+                {
+                    WorkspaceStyle.FieldError(remote, "Select a remote.");
+                    return;
+                }
+                if (!await ShowAlertAsync("Commit & push", $"Commit locally and push all outgoing commits to {Destination(publish, target)}?", "Commit & push", "Cancel"))
+                    return;
+            }
+            var commitAll = all.IsChecked;
             errorLabel.Text = "";
             host.SetEditorBusy(true);
             submit.Text = "Committing…";
             try
             {
-                await selection.Commit(message.Text.Trim(), default);
+                if (publish != null) await publish.VerifyHead(default);
+                await selection.Commit(message.Text.Trim(), default, commitAll);
             }
             catch (Exception error)
             {
@@ -219,19 +422,28 @@ public sealed class GitPage : WorkspaceView
             }
             finally
             {
-                submit.Text = "Commit";
+                UpdateSummary();
                 host.SetEditorBusy(false);
             }
             if (closed || !IsLoaded)
                 return;
             closed = true;
             FinishEdit();
-            host.ShowToast("Selected changes committed.", "ok");
-            await Execute("Status", "", false, notify: false);
+            host.ShowToast(commitAll ? "All changes committed." : "Selected changes committed.", "ok");
+            if (publish != null)
+                await Execute("Push", "", false, work: async token =>
+                {
+                    try { return await publish.Push(target, token); }
+                    catch (InvalidOperationException error)
+                    {
+                        throw new InvalidOperationException($"Committed locally. Push failed.\n{error.Message}", error);
+                    }
+                });
+            else
+                await Execute("Status", "", false, notify: false);
         };
-        UpdateSummary();
-        Edit("Commit selected changes", form, () => closed = true);
-        files.SelectedIndex = 0;
+        ((MainPage)Host).OpenEditor("Commit changes", 980, () => closed = true, form);
+        _ = SelectFile(0);
     }
 
     private void OpenConflict()
@@ -259,15 +471,21 @@ public sealed class GitPage : WorkspaceView
             if (merge is null)
                 return;
             mergeRoot = merge.Root;
+            operation = merge.Operation;
+            operationTitle.Text = operation == "Conflict" ? "Unresolved conflicts" : $"{operation} in progress";
+            finish.Text = operation == "Merge" ? "Finish merge" : $"Continue {operation.ToLowerInvariant()}";
+            commands["Abort merge"].Text = $"Abort {operation.ToLowerInvariant()}";
+            commands["Abort merge"].IsVisible = operation != "Conflict";
             var files = merge.Conflicts;
             var selected = conflicts.SelectedItem as string;
             conflicts.ItemsSource = files;
             conflicts.SelectedIndex = files.Length == 0 ? -1 : Math.Max(0, Array.IndexOf(files, selected));
             conflicts.IsVisible = openFile.IsVisible = resolve.IsVisible = files.Length > 0;
+            commands["Resolve conflicts"].IsVisible = files.Length > 0;
             finish.IsVisible = files.Length == 0;
             mergeHint.Text = files.Length == 0
-                ? "No conflicts left. Review staged changes in Status before finishing."
-                : $"{files.Length} unresolved. Edit and save each file, then mark it resolved.";
+                ? "No conflicts left. Review staged changes in Status before continuing."
+                : $"{files.Length} unresolved. Choose which lines to keep or edit the file externally.";
         }
         catch (Exception error)
         {
@@ -299,6 +517,8 @@ public sealed class GitPage : WorkspaceView
                 continue;
             var prefix = remote ? "refs/remotes/" : "refs/heads/";
             var name = reference[prefix.Length..];
+            if (command == "Track remote branch" && repo?.Local.Contains(name[(name.IndexOf('/') + 1)..]) == true)
+                continue;
             if (command == "Merge branch")
                 choices.Add($"{name} ({(remote ? "remote" : "local")})", reference);
             else
@@ -328,6 +548,11 @@ public sealed class GitPage : WorkspaceView
 
     private void SelectView(string view)
     {
+        selectedView = view;
+        graph.IsVisible = view == "Recent commits" && graph.Children.Count > 0;
+        statusTools.IsVisible = view == "Status";
+        historyTools.IsVisible = view == "Recent commits";
+        stashTools.IsVisible = view == "Stashes";
         branches.IsVisible = view == "Branches";
         tags.IsVisible = view == "Tags";
         WorkspaceStyle.SelectTab(tabs, tabs.First(tab => tab.Text == view));
@@ -338,7 +563,8 @@ public sealed class GitPage : WorkspaceView
         active?.Cancel();
     }
 
-    private async Task Execute(string command, string name, bool confirm, bool notify = true)
+    private async Task Execute(string command, string name, bool confirm, bool notify = true,
+        Func<CancellationToken, Task<string>>? work = null)
     {
         void Report(string result, string status)
         {
@@ -354,6 +580,19 @@ public sealed class GitPage : WorkspaceView
             button.IsEnabled = false;
         try
         {
+            if (command == "Push" && work == null)
+            {
+                var state = await GitRepository.Read(directory, request.Token);
+                string? remote = state.Remotes.Length == 1 ? state.Remotes[0] : null;
+                if (!state.Tracking && remote is null)
+                {
+                    remote = await Pick("Publish branch", "Remote", state.Remotes);
+                    if (remote == null) return;
+                }
+                if (!await ShowAlertAsync("Push branch", $"Push {state.Branch} to {Destination(state, remote)}?", "Push", "Cancel")) return;
+                confirm = false;
+                work = token => state.Push(remote, token);
+            }
             string? destination = null;
             var source = "";
             if (command is "Switch branch" or "Track remote branch" or "Merge branch" or "Delete merged branch")
@@ -367,15 +606,15 @@ public sealed class GitPage : WorkspaceView
             var message = command switch
             {
                 "Merge branch" => $"Merge changes from {source} into your current branch “{destination}”?\n\nThis updates your local repository only. Use Push to publish the result.",
-                "Abort merge" => "Abort this merge? Changes made while resolving conflicts may be lost.",
-                "Finish merge" => "Commit all staged changes using the current merge message?",
+                "Abort merge" => $"Abort this {operation.ToLowerInvariant()}? Changes made while resolving conflicts may be lost.",
+                "Finish merge" => $"Continue the {operation.ToLowerInvariant()} with the staged changes?",
                 "Mark resolved" => File.Exists(Path.Combine(mergeRoot, name))
                     ? $"Stage all saved changes in {name} and mark it resolved?"
                     : $"Stage the deletion of {name} and mark it resolved?",
                 _ => $"Run {command}{target} in {directory}?"
             };
             if (confirm &&
-                !await ShowAlertAsync(command, message, destination is null ? "Continue" : "Merge", "Cancel"))
+                !await ShowAlertAsync(commands.GetValueOrDefault(command)?.Text ?? command, message, destination is null ? "Continue" : "Merge", "Cancel"))
                 return;
             request.Token.ThrowIfCancellationRequested();
             if (destination is not null &&
@@ -383,12 +622,28 @@ public sealed class GitPage : WorkspaceView
                 throw new InvalidOperationException("The current branch changed. Reopen Merge branch to review the destination.");
             if (tabs.Any(tab => tab.Text == command))
                 SelectView(command);
-            heading.Text = command + "…";
+            var title = commands.GetValueOrDefault(command)?.Text ?? command;
+            heading.Text = title + "…";
             progress.IsVisible = true;
             cancel.IsVisible = true;
             output.Text = "";
-            var result = await GitStatus.RunAsync(directory, command, name, request.Token);
-            WorkspaceStyle.SetOutput(output, result.Length == 0 ? "Completed." : result);
+            if (command == "Recent commits") work = DrawHistory;
+            var result = work != null ? await work(request.Token) : await GitStatus.RunAsync(directory, command, name, request.Token);
+            if (command == "Fetch")
+            {
+                var fetched = await GitRepository.Read(directory, request.Token);
+                result = (result + "\n" + await fetched.Incoming(request.Token)).Trim();
+            }
+            if (selectedView == "Recent commits" && command != selectedView)
+                await DrawHistory(request.Token);
+            if (selectedView == "Stashes" && command is "Stash changes" or "Apply stash" or "Drop stash")
+            {
+                var list = await GitStatus.RunAsync(directory, "Stashes", "", request.Token);
+                result = result + "\n" + (list.Length == 0 ? "No stashes." : list);
+            }
+            if (command == "Stashes" && result.Length == 0)
+                result = "No stashes.";
+            WorkspaceStyle.SetOutput(output, result.Length == 0 && command != "Recent commits" ? "Completed." : result);
             Report("success", "ok");
         }
         catch (OperationCanceledException)
@@ -408,14 +663,15 @@ public sealed class GitPage : WorkspaceView
             {
                 cancel.IsVisible = false;
                 if (IsLoaded)
-                    await RefreshMergeAsync();
-                heading.Text = command;
+                    await RefreshRepository();
+                heading.Text = commands.GetValueOrDefault(command)?.Text ?? command;
                 progress.IsVisible = !tabs.Any(tab => tab.Text == command);
             }
             active = null;
             conflicts.IsEnabled = true;
             foreach (var button in actions)
                 button.IsEnabled = true;
+            UpdateActions();
         }
     }
 }

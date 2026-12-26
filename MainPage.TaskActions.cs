@@ -206,6 +206,12 @@ public partial class MainPage
         ShowDialog(title, fields);
     }
 
+    internal void OpenEditor(string title, double width, Action? cancel, params View[] fields)
+    {
+        cancelEditor = cancel;
+        ShowDialog(title, width, fields);
+    }
+
     internal void FinishEditor()
     {
         cancelEditor = null;
@@ -213,6 +219,7 @@ public partial class MainPage
     }
 
     internal void SetEditorBusy(bool busy) => DialogContent.IsEnabled = !busy;
+    internal bool EditorVisible => DialogOverlay.IsVisible;
 
     internal static void FocusDialogField(InputView field)
     {
