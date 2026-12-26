@@ -4,6 +4,13 @@ internal static class WorkspaceStyle
 {
     internal static Style Get(string key) => (Style)Application.Current!.Resources[key];
 
+    internal static Label Caption(string text, double size = 12.5)
+    {
+        var label = new Label { Text = text, FontSize = size };
+        label.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb("#595959"), Color.FromArgb("#B9B9B9"));
+        return label;
+    }
+
     private static readonly BindableProperty ErrorLabelProperty =
         BindableProperty.CreateAttached("ErrorLabel", typeof(Label), typeof(WorkspaceStyle), null);
 
@@ -119,13 +126,6 @@ internal static class WorkspaceStyle
         return content;
     }
 
-    internal static Label Caption(string text, double size = 12.5)
-    {
-        var label = new Label { Text = text, FontSize = size };
-        label.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb("#595959"), Color.FromArgb("#B9B9B9"));
-        return label;
-    }
-
     internal static FlexLayout Tabs(params Button[] buttons)
     {
         var row = Actions(buttons);
@@ -137,14 +137,6 @@ internal static class WorkspaceStyle
     {
         foreach (var button in buttons)
             button.Style = Get(button == selected ? "SelectedTab" : "NavButton");
-    }
-
-    internal static Button DialogAction(Button button)
-    {
-        button.Style = Get("DialogPrimary");
-        button.HorizontalOptions = LayoutOptions.End;
-        button.Margin = new Thickness(0, 8, 0, 0);
-        return button;
     }
 
     internal static FlexLayout Actions(params View[] controls)
@@ -166,7 +158,8 @@ internal static class WorkspaceStyle
 
         void ArrangeItems()
         {
-            var columns = Math.Max(1, (int)((grid.Width + grid.ColumnSpacing) / (minimumWidth + grid.ColumnSpacing)));
+            var columns = Math.Clamp((int)((grid.Width + grid.ColumnSpacing) / (minimumWidth + grid.ColumnSpacing)),
+                1, Math.Max(1, items.Count));
             if (columns == grid.ColumnDefinitions.Count)
                 return;
             grid.ColumnDefinitions.Clear();
@@ -195,6 +188,8 @@ internal static class WorkspaceStyle
         if (item is not Layout layout || item is not (HorizontalStackLayout or FlexLayout))
             return;
 
+        if (layout is HorizontalStackLayout horizontal && horizontal.Spacing == 0)
+            horizontal.Spacing = 8;
         foreach (var child in layout.Children.OfType<View>())
         {
             if (item is FlexLayout)
@@ -213,7 +208,22 @@ internal static class WorkspaceStyle
             RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)],
             ColumnSpacing = 12
         };
-        commands.HorizontalOptions = LayoutOptions.End;
+        // A wrapping FlexLayout in an Auto column can measure as its widest child.
+        // Give it a finite share of the row and align the buttons inside that space.
+        if (commands is FlexLayout buttons)
+        {
+            bar.ColumnDefinitions[1].Width = new GridLength(buttons.Children.Count > 2 ? 2 : 1, GridUnitType.Star);
+            buttons.HorizontalOptions = LayoutOptions.Fill;
+            buttons.JustifyContent = Microsoft.Maui.Layouts.FlexJustify.End;
+            // Keep the trailing edge flush on every row, even when actions are hidden.
+            foreach (var button in buttons.Children.OfType<View>())
+            {
+                var margin = button.Margin;
+                button.Margin = new Thickness(margin.Right, margin.Top, 0, margin.Bottom);
+            }
+        }
+        else
+            commands.HorizontalOptions = LayoutOptions.End;
         bar.Add(filters);
         bar.Add(commands, 1);
         bar.SizeChanged += (_, _) =>

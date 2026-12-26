@@ -33,7 +33,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         ["dbVariable"] = "Database environment variable",
         ["source"] = "Source directory", ["destDir"] = "Destination directory", ["exclude"] = "Excluded patterns",
         ["restoreFile"] = "Backup file (.bak)", ["backupId"] = "Pre-update backup", ["keep"] = "Copies to keep (0 keeps all)", ["branch"] = "Required Git branch",
-        ["strategy"] = "Strategy (direct, rolling, or canary)", ["envId"] = "Environment",
+        ["strategy"] = "Deployment strategy", ["envId"] = "Environment",
         ["noHealth"] = "Skip post-deploy health check", ["preTest"] = "Run configured tests",
         ["publishId"] = "Publish configuration", ["dbUpdateId"] = "Database update",
         ["parallel"] = "Run preparation steps in parallel", ["planCommand"] = "Dry-run command",
@@ -62,6 +62,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
     private readonly Dictionary<string, View> controls = [];
     private CancellationTokenSource? active;
     private bool restoring;
+    private Action? refreshSelection;
 
     public ProjectOperationsPage(ContentPage host, EncryptedProfile profile, string projectId, string operationKind, string? group = null, bool consoleOnly = false, string? selectedConfig = null) : base(host)
     {
@@ -107,6 +108,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 }
                 profile.SaveProjects(data);
                 RefreshItems();
+                ((MainPage)Host).ShowToast("Configuration deleted", "ok");
                 outcome.IsVisible = false;
                 output.Text = "";
                 (Host as MainPage)?.SyncAlerts();
@@ -132,7 +134,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         }
         else
         {
-            var editor = WorkspaceStyle.Stack(form, WorkspaceStyle.DialogAction(save));
+            var editor = WorkspaceStyle.Stack(form, EditorFooter(save));
             void Configure(bool create)
             {
                 if (active is not null) return;
@@ -152,19 +154,54 @@ public sealed class ProjectOperationsPage : WorkspaceView
                     await RunOperationAsync();
             };
             var edit = CommandButton("Configure", () => Configure(false));
-            edit.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: save));
             var recent = CommandButton("Recent operations", () => { RefreshHistory(); Edit("Recent project operations", history); });
             var result = WorkspaceStyle.Stack(WorkspaceStyle.Output(output), outcome);
+            var tabs = availableOperations.Select((operation, index) =>
+            {
+                var tab = CommandButton(operation.Label, () => category.SelectedIndex = index);
+                tab.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: category));
+                return tab;
+            }).ToArray();
+            var hint = WorkspaceStyle.Caption("", 13);
+            var selector = WorkspaceStyle.Field(items);
+            void UpdateSelection()
+            {
+                if (category.SelectedIndex < 0) return;
+                var selected = items.SelectedItem is Choice;
+                var empty = IsCollection && items.ItemsSource.Count == 0;
+                items.IsVisible = IsCollection && !empty;
+                hint.IsVisible = empty;
+                hint.Text = $"No saved configurations for {Current.Label}. Create one to get started.";
+                edit.IsVisible = run.IsVisible = !IsCollection || selected;
+                remove.IsVisible = IsCollection && selected;
+                outcome.IsVisible = false;
+                output.Text = "";
+            }
+            edit.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: save));
+            refreshSelection = UpdateSelection;
+            items.SelectedIndexChanged += (_, _) => UpdateSelection();
             category.SelectedIndexChanged += (_, _) =>
             {
-                var command = IsProjectCommand();
-                outcome.IsVisible = false;
-                run.Text = command ? Current.Label : "Run";
-                stop.IsVisible = result.IsVisible = !command;
+                WorkspaceStyle.SelectTab(tabs, tabs[category.SelectedIndex]);
+                run.Text = Current.Kind switch
+                {
+                    "database-test" => "Test connection",
+                    "database-restore" => "Restore database",
+                    "dbupdate" => "Run update",
+                    "backup" => "Run backup",
+                    "health" => "Check health",
+                    _ => Current.Label
+                };
+                result.IsVisible = !IsProjectCommand();
             };
+            stop.IsVisible = false;
+            var navigation = WorkspaceStyle.Tabs(tabs);
+            var divider = WorkspaceStyle.Divider();
+            divider.IsVisible = navigation.IsVisible;
             Content = WorkspaceStyle.Stack(
-                WorkspaceStyle.Section(heading, WorkspaceStyle.Field(category), WorkspaceStyle.Actions(WorkspaceStyle.Field(items), add, remove),
-                    WorkspaceStyle.Actions(run, edit, stop, recent)),
+                WorkspaceStyle.Toolbar(new Label { Text = heading, FontAttributes = FontAttributes.Bold }, recent),
+                WorkspaceStyle.Section("", navigation, divider, selector, hint,
+                    WorkspaceStyle.Actions(run, stop, edit, add, remove)),
                 result);
         }
         category.SelectedIndex = Array.FindIndex(availableOperations, operation => operation.Kind == operationKind);
@@ -198,14 +235,15 @@ public sealed class ProjectOperationsPage : WorkspaceView
 
     private void RefreshItems(string? select = null)
     {
-        items.IsVisible = add.IsVisible = IsCollection;
+        add.IsVisible = IsCollection;
         var choices = IsCollection ? Collection(Project(profile.ReadProjects()))
             .Select(item => new Choice(ProjectOperations.Text(item, "id"), ProjectOperations.Text(item, "name", ProjectOperations.Text(item, "url"))))
             .ToList() : [];
         items.ItemsSource = choices;
         items.SelectedItem = choices.Find(choice => choice.Id == select);
-        remove.IsVisible = IsCollection;
+        remove.IsVisible = IsCollection && items.SelectedItem is not null;
         remove.IsEnabled = items.SelectedItem is not null;
+        refreshSelection?.Invoke();
     }
 
     private void RefreshForm()
@@ -214,6 +252,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         var settings = Selection(project) ?? new JsonObject();
         form.Children.Clear();
         controls.Clear();
+        var groups = new Dictionary<string, View>();
         foreach (var field in IsCollection ? new[] { "name" }.Concat(Current.Fields) : Current.Fields)
         {
             var value = ProjectOperations.Text(settings, field);
@@ -221,18 +260,14 @@ public sealed class ProjectOperationsPage : WorkspaceView
             {
                 "envSpec" => new Editor { Text = value, Placeholder = "NAME=value or NAME=@VaultLabel, one per line", AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 65 },
                 _ when ToggleFields.Contains(field) => new Switch { IsToggled = settings[field]?.GetValue<bool>() == true },
+                "strategy" => StrategyPicker(value),
                 "dbId" or "envId" or "backupId" or "publishId" or "dbUpdateId" => ReferencePicker(project, field, value),
                 "command" or "planCommand" or "headers" => new Editor { Text = value, AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 65 },
                 _ => new Entry { Text = value }
             };
-            View group = input is Picker
-                ? WorkspaceStyle.Field(input, Labels[field])
-                : new VerticalStackLayout
-            {
-                Spacing = 5,
-                Children = { new Label { Text = Labels[field] },
-                    field is "source" or "destDir" or "cwd" ? FolderInput((Entry)input) : input }
-            };
+            var group = WorkspaceStyle.Field(
+                field is "source" or "destDir" or "cwd" ? FolderInput((Entry)input) : input, Labels[field]);
+            groups.Add(field, group);
             group.Margin = new Thickness(0, 0, 0, 12);
             group.MinimumWidthRequest = 205;
             FlexLayout.SetBasis(group, new FlexBasis(input is Editor ? 1f : .49f, true));
@@ -241,6 +276,29 @@ public sealed class ProjectOperationsPage : WorkspaceView
             if (field == "dbId" && Current.Fields.Contains("envSpec"))
                 AddDatabaseVariable(settings, (Picker)input);
         }
+        if (controls.GetValueOrDefault("strategy") is Picker strategy)
+        {
+            void UpdateStrategy()
+            {
+                var id = (strategy.SelectedItem as Choice)?.Id;
+                groups["batches"].IsVisible = id == "rolling";
+                groups["canarySteps"].IsVisible = groups["canaryWait"].IsVisible = id == "canary";
+            }
+            strategy.SelectedIndexChanged += (_, _) => UpdateStrategy();
+            UpdateStrategy();
+        }
+    }
+
+    private static Picker StrategyPicker(string value)
+    {
+        var choices = new List<Choice> { new("direct", "Direct"), new("rolling", "Rolling"), new("canary", "Canary") };
+        var selected = choices.FindIndex(choice => choice.Id == value);
+        if (selected < 0 && value.Length > 0)
+        {
+            selected = choices.Count;
+            choices.Add(new Choice(value, value));
+        }
+        return new Picker { ItemsSource = choices, SelectedIndex = Math.Max(0, selected) };
     }
 
     private View FolderInput(Entry path)
@@ -288,15 +346,13 @@ public sealed class ProjectOperationsPage : WorkspaceView
             if (entry != null)
                 variable.Text = ProjectOperations.LegacyDatabaseVariable(settings, entry);
         }
-        var group = new VerticalStackLayout
-        {
-            Spacing = 5, Margin = new Thickness(0, 0, 0, 12), MinimumWidthRequest = 205,
-            Children = { new Label { Text = Labels["dbVariable"] }, variable }
-        };
+        var group = WorkspaceStyle.Field(variable, Labels["dbVariable"]);
+        group.Margin = new Thickness(0, 0, 0, 12);
+        group.MinimumWidthRequest = 205;
         FlexLayout.SetBasis(group, new FlexBasis(.49f, true));
         form.Children.Add(group);
         controls.Add("dbVariable", variable);
-        void Update() => group.IsVisible = database.SelectedItem is Choice { Id.Length: > 0 }
+        void Update() => variable.IsVisible = database.SelectedItem is Choice { Id.Length: > 0 }
             && (type == null || type.Text?.Trim() == "command");
         var previous = original;
         database.SelectedIndexChanged += (_, _) =>
@@ -416,6 +472,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
             profile.SaveProjects(data);
             RefreshItems(ProjectOperations.Text(settings, "id"));
             FinishEdit();
+            ((MainPage)Host).ShowToast("Configuration saved", "ok");
             outcome.IsVisible = false;
             output.Text = "";
         }
@@ -469,7 +526,8 @@ public sealed class ProjectOperationsPage : WorkspaceView
         active = request;
         restoring = operation.Kind == "database-restore";
         category.IsEnabled = items.IsEnabled = form.IsEnabled = save.IsEnabled = add.IsEnabled = run.IsEnabled = false;
-        stop.IsEnabled = operation.Kind != "database-restore";
+        remove.IsEnabled = false;
+        stop.IsVisible = stop.IsEnabled = operation.Kind != "database-restore";
         WorkspaceStyle.SetOutput(output, "Running…");
         string? exitCode = null;
         var buffer = new StringBuilder();
@@ -541,8 +599,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
             category.IsEnabled = items.IsEnabled = form.IsEnabled = save.IsEnabled = add.IsEnabled = run.IsEnabled = true;
             remove.IsEnabled = items.SelectedItem is not null;
             stop.IsEnabled = false;
-            if (stop.Text == "Stop")
-                stop.IsVisible = false;
+            stop.IsVisible = false;
             if (profile.IsUnlocked)
             {
                 var log = exitCode is null ? output.Text : $"{output.Text}\n{exitCode}".Trim();
