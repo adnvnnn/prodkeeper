@@ -113,19 +113,24 @@
                         <VerticalStackLayout x:Name="SettingsPanel" Spacing="12" IsVisible="False" />
                         <VerticalStackLayout x:Name="HistoryPanel" Spacing="12" IsVisible="False" />
                         <VerticalStackLayout x:Name="ProjectEditor" IsVisible="False" Spacing="12">
-                            <Entry x:Name="ProjectName" Placeholder="Project name" />
+                            <Label Text="Project name" FontSize="13" />
+                            <Entry x:Name="ProjectName" />
                             <Label Text="Parent project" FontSize="13" />
-                            <Picker x:Name="ParentProject" Title="Parent project" />
-                            <Picker x:Name="ProjectPriorityInput" Title="Project priority" />
+                            <Picker x:Name="ParentProject" SemanticProperties.Description="Parent project" />
+                            <Label Text="Project priority" FontSize="13" />
+                            <Picker x:Name="ProjectPriorityInput" SemanticProperties.Description="Project priority" />
+                            <Label Text="Local repository path" FontSize="13" />
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                <Entry x:Name="Repository" Placeholder="Local repository path" />
+                                <Entry x:Name="Repository" />
                                 <Button Grid.Column="1" Text="Browse…" Style="{StaticResource NavButton}" Clicked="OnBrowseRepository" />
                             </Grid>
                             <Label x:Name="ProjectEditMessage" Style="{StaticResource DialogMessage}" />
-                            <HorizontalStackLayout HorizontalOptions="End" Margin="0,8,0,0" Spacing="8">
-                                <Button Text="Cancel" Style="{StaticResource NavButton}" Clicked="OnCancelDialog" />
-                                <Button Text="Save" Style="{StaticResource DialogPrimary}" Clicked="OnSaveProject" />
-                            </HorizontalStackLayout>
+                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="0,8,0,0">
+                                <Button x:Name="ProjectDeleteButton" Text="Delete" HorizontalOptions="Start" IsVisible="False"
+                                        Style="{StaticResource DialogDelete}" Clicked="OnDeleteProject" />
+                                <Button Grid.Column="1" Text="Cancel" Style="{StaticResource NavButton}" Clicked="OnCancelDialog" />
+                                <Button Grid.Column="2" Text="Save" Style="{StaticResource DialogPrimary}" Clicked="OnSaveProject" />
+                            </Grid>
                         </VerticalStackLayout>
                         <ContentView x:Name="SectionContent" IsVisible="False" />
                         <VerticalStackLayout x:Name="ProjectSelector" Spacing="12">
@@ -139,17 +144,25 @@
                             <VerticalStackLayout x:Name="VaultRows" Spacing="12" />
                             <VerticalStackLayout x:Name="VaultEditor" IsVisible="False" Spacing="12">
                                 <Picker x:Name="VaultEntries" IsVisible="False" />
-                                <Entry x:Name="VaultLabel" Placeholder="Label" />
-                                <Picker x:Name="VaultKind" Title="Entry type" />
-                                <Picker x:Name="VaultOwner" Title="Belongs to" />
-                                <Entry x:Name="VaultUrl" Placeholder="URL / host" />
-                                <Entry x:Name="VaultUser" Placeholder="Username" />
+                                <Label Text="Label" FontSize="13" />
+                                <Entry x:Name="VaultLabel" />
+                                <Label Text="Entry type" FontSize="13" />
+                                <Picker x:Name="VaultKind" SemanticProperties.Description="Entry type" />
+                                <Label Text="Belongs to" FontSize="13" />
+                                <Picker x:Name="VaultOwner" SemanticProperties.Description="Belongs to" />
+                                <Label x:Name="VaultUrlCaption" FontSize="13" IsVisible="{Binding Source={x:Reference VaultUrl}, Path=IsVisible}" />
+                                <Entry x:Name="VaultUrl" />
+                                <Label x:Name="VaultUserCaption" FontSize="13" IsVisible="{Binding Source={x:Reference VaultUser}, Path=IsVisible}" />
+                                <Entry x:Name="VaultUser" />
+                                <Label x:Name="VaultSecretCaption" FontSize="13" IsVisible="{Binding Source={x:Reference VaultSecretRow}, Path=IsVisible}" />
                                 <Grid x:Name="VaultSecretRow">
-                                    <Entry x:Name="VaultSecret" Placeholder="Secret" IsPassword="True" />
+                                    <Entry x:Name="VaultSecret" IsPassword="True" />
                                 </Grid>
                                 <VerticalStackLayout x:Name="TemplateFields" IsVisible="False" Spacing="12">
-                                    <Entry x:Name="TemplateCode" Placeholder="Template ID" IsSpellCheckEnabled="False" />
-                                    <Entry x:Name="TemplateParameters" Placeholder="Parameters" />
+                                    <Label Text="Template ID" FontSize="13" />
+                                    <Entry x:Name="TemplateCode" IsSpellCheckEnabled="False" />
+                                    <Label Text="Parameters" FontSize="13" />
+                                    <Entry x:Name="TemplateParameters" />
                                 </VerticalStackLayout>
                                 <Label x:Name="VaultEditMessage" Style="{StaticResource DialogMessage}" />
                                 <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="0,8,0,0">

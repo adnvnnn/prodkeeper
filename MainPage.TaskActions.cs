@@ -111,11 +111,31 @@ public partial class MainPage
         CloseDialog();
     }
 
+    private static void FocusDialogField(Entry field)
+    {
+        if (field.IsLoaded)
+            field.Focus();
+        else
+            field.Loaded += OnLoaded;
+
+        void OnLoaded(object? sender, EventArgs args)
+        {
+            field.Loaded -= OnLoaded;
+            field.Focus();
+        }
+    }
+
     private void ShowDialog(string title, params View[] controls)
     {
+        var width = controls.Contains(ProjectEditor) || controls.Contains(VaultEditor) ? 480
+            : controls.FirstOrDefault() is VerticalStackLayout { Children: [Label, Entry] } ? 520 : 660;
+        ShowDialog(title, width, controls);
+    }
+
+    private void ShowDialog(string title, double maxWidth, params View[] controls)
+    {
         CancelPendingView();
-        DialogCard.MaximumWidthRequest = controls.Contains(ProjectEditor) || controls.Contains(VaultEditor) ? 480
-            : controls.FirstOrDefault() is Entry ? 520 : 660;
+        DialogCard.MaximumWidthRequest = maxWidth;
         PositionDialog(Width, Height);
         DialogTitle.Text = title;
         DialogBody.Children.Clear();
@@ -212,9 +232,6 @@ public partial class MainPage
         };
         var estimate = new Picker { Title = "Estimate (story points)", ItemsSource = TaskEstimates.Select(value => value == 0 ? "None" : value.ToString()).ToArray(),
             SelectedIndex = Math.Max(0, Array.IndexOf(TaskEstimates, (int?)task?["estimate"] ?? 0)) };
-        var blocked = new CheckBox { IsChecked = (bool?)task?["blocked"] == true, IsEnabled = status.SelectedIndex == 2, WidthRequest = 26 };
-        SemanticProperties.SetDescription(blocked, "Blocked");
-        status.SelectedIndexChanged += (_, _) => blocked.IsEnabled = status.SelectedIndex == 2;
         var extra = new List<View>();
         var message = new Label { Text = "", Style = Get("DialogMessage") };
         var save = new Button { Text = "Save", Style = Get("DialogPrimary") };
@@ -248,11 +265,16 @@ public partial class MainPage
                     }
                     tasks!.Remove(current);
                     profile.SaveProjects(data);
+                    ShowToast("Task deleted.");
                     CloseDialog();
                     if (TaskPanel.IsVisible)
                         RenderTasks();
                 }
-                catch (Exception error) { message.Text = error.Message; }
+                catch (Exception error)
+                {
+                    message.Text = error.Message;
+                    ShowToast("Could not delete task.", "fail");
+                }
             }, "DialogDelete"));
             if (Field(source, "repoPath").Length != 0 && Field(task, "status") != "done")
                 extra.Add(Actions(ActionButton("Start branch", async () =>
@@ -271,11 +293,15 @@ public partial class MainPage
                         if (!profile.IsUnlocked)
                             return;
                         SaveTask(owner.Id, taskId, owner.Id, Field(task, "title"), "doing", ProjectPriority(task),
-                            (int?)task["estimate"] ?? 0, (bool?)task["blocked"] == true, name);
+                            (int?)task["estimate"] ?? 0, name);
                         CloseDialog();
                         RenderTasks();
                     }
-                    catch (Exception error) { message.Text = error.Message; }
+                    catch (Exception error)
+                    {
+                        message.Text = error.Message;
+                        ShowToast("Could not finish starting the task branch.", "fail");
+                    }
                     finally { DialogContent.IsEnabled = true; }
                 })));
         }
@@ -295,30 +321,34 @@ public partial class MainPage
                 if (!await AllowWorkInProgress(task, state))
                     return;
                 SaveTask(owner.Id, taskId, target.Id, text, state, priority.SelectedIndex,
-                    TaskEstimates[Math.Max(0, estimate.SelectedIndex)], blocked.IsChecked);
+                    TaskEstimates[Math.Max(0, estimate.SelectedIndex)]);
                 CloseDialog();
                 RenderTasks();
             }
-            catch (Exception error) { message.Text = error.Message; }
+            catch (Exception error)
+            {
+                message.Text = error.Message;
+                ShowToast("Could not save task.", "fail");
+            }
             finally { save.IsEnabled = true; }
         };
         var heading = task is null ? "New task" : $"T-{Field(task, "num")} · Edit task";
-        ShowDialog(heading, [title, DialogPair(project, status), DialogPair(priority, estimate),
-            Actions(blocked, Caption("Blocked · waiting on CI, a review or someone else")), ..extra,
+        ShowDialog(heading, [WorkspaceStyle.Field(title, "Task title"), DialogPair(project, status), DialogPair(priority, estimate),
+            ..extra,
             message, footer]);
-        title.Focus();
+        FocusDialogField(title);
     }
 
     private static Grid DialogPair(View left, View right)
     {
         var grid = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 12 };
-        grid.Add(left);
-        grid.Add(right, 1);
+        grid.Add(WorkspaceStyle.Field(left));
+        grid.Add(WorkspaceStyle.Field(right), 1);
         return grid;
     }
 
     private void SaveTask(string fromId, string? taskId, string projectId, string title, string state, int priority,
-        int estimate, bool blocked, string? branch = null)
+        int estimate, string? branch = null)
     {
         var data = profile.ReadProjects();
         var projects = Records(data, "projects").ToArray();
@@ -343,13 +373,14 @@ public partial class MainPage
         task["title"] = title;
         task["priority"] = priority;
         task["estimate"] = estimate;
-        task["blocked"] = blocked && state == "doing";
+        var startingBranch = !string.IsNullOrEmpty(branch);
         branch ??= fromId == projectId ? Field(task, "branch") : "";
         if (Field(task, "branch") != branch)
             task["branchAt"] = branch.Length == 0 ? 0 : now;
         task["branch"] = branch;
         ChangeTaskStatus(target, task, state, now);
         profile.SaveProjects(data);
+        ShowToast(startingBranch ? "Git branch ready. Task updated." : taskId is null ? "Task added." : "Task updated.");
     }
 
     private Task<bool> AllowWorkInProgress(JsonObject? task, string state)
@@ -359,7 +390,7 @@ public partial class MainPage
         var data = profile.ReadProjects();
         var limit = (int?)data["settings"]?["wip"] ?? 3;
         var current = Records(data, "projects").SelectMany(project => Records(project, "tasks"))
-            .Count(item => Field(item, "status") == "doing" && (bool?)item["blocked"] != true);
+            .Count(item => Field(item, "status") == "doing");
         return limit <= 0 || current < limit ? Task.FromResult(true) :
             DisplayAlertAsync("Work in progress limit", $"You already have {current} tasks in progress across all projects (limit {limit}).",
                 "Move anyway", "Cancel");
@@ -376,18 +407,22 @@ public partial class MainPage
                 return;
             try
             {
-                SaveTask(projectId, null, projectId, text, "backlog", 1, 0, false, "");
+                SaveTask(projectId, null, projectId, text, "backlog", 1, 0, "");
                 RenderTasks();
                 quick.Text = "";
                 feedback.Text = "";
                 quick.Focus();
             }
-            catch (Exception error) { feedback.Text = error.Message; }
+            catch (Exception error)
+            {
+                feedback.Text = error.Message;
+                ShowToast("Could not add task.", "fail");
+            }
         }
         quick.Completed += (_, _) => Add();
-        ShowDialog("Quick add to backlog", quick, feedback,
+        ShowDialog("Quick add to backlog", WorkspaceStyle.Field(quick, "Task title"), feedback,
             new HorizontalStackLayout { HorizontalOptions = LayoutOptions.End, Spacing = 8,
                 Children = { ActionButton("Done", CloseDialog, "NavButton"), ActionButton("Add", Add, "DialogPrimary") } });
-        quick.Dispatcher.Dispatch(() => quick.Focus());
+        FocusDialogField(quick);
     }
 }

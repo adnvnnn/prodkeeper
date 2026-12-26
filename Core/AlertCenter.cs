@@ -21,7 +21,7 @@ public static class AlertCenter
 
         var wip = (int?)settings?["wip"] ?? 3;
         var doing = projects.SelectMany(project => Items(project, "tasks"))
-            .Count(task => ProjectOperations.Text(task, "status") == "doing" && (bool?)task["blocked"] != true);
+            .Count(task => ProjectOperations.Text(task, "status") == "doing");
         if (wip > 0 && doing > wip)
             alerts.Add(new("", "Tasks", "warn",
                 $"{doing} tasks in progress across all projects (WIP limit {wip})", "Tasks"));

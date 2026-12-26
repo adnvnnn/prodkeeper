@@ -14,14 +14,18 @@ public sealed class GitHubPage : WorkspaceView
 
     private readonly EncryptedProfile profile;
     private readonly string projectId;
-    private readonly Entry repository = new() { Placeholder = "GitHub repository (owner/name)" };
+    private readonly Entry repository = new() { Placeholder = "owner/name" };
     private readonly Picker token = new() { Title = "Vault token" };
     private readonly Picker action = new() { Title = "GitHub action", ItemsSource = Actions };
-    private readonly Entry number = new() { Placeholder = "Run ID, workflow ID, or pull request number", Keyboard = Keyboard.Numeric };
-    private readonly Entry head = new() { Placeholder = "Branch or tag" };
+    private readonly Entry number = new() { Keyboard = Keyboard.Numeric };
+    private readonly Entry head = new();
     private readonly Entry detail = new();
-    private readonly Entry title = new() { Placeholder = "Title" };
-    private readonly Editor body = new() { Placeholder = "Description, comment, or release notes", MinimumHeightRequest = 80 };
+    private readonly Label numberCaption = new();
+    private readonly Label bodyCaption = new();
+    private readonly Label headCaption = new();
+    private readonly Label detailCaption = new();
+    private readonly Entry title = new();
+    private readonly Editor body = new() { MinimumHeightRequest = 80 };
     private readonly CheckBox option = new();
     private readonly Label optionText = new();
     private readonly Label output = new() { FontFamily = "Consolas" };
@@ -59,8 +63,9 @@ public sealed class GitHubPage : WorkspaceView
         action.SelectedIndex = 0;
         run.Clicked += OnRun;
 
-        var settings = WorkspaceStyle.Stack(repository, token, WorkspaceStyle.DialogAction(save));
-        var inputs = WorkspaceStyle.Stack(number, head, detail, title, body,
+        var settings = WorkspaceStyle.Stack(WorkspaceStyle.Field(repository, "GitHub repository"), WorkspaceStyle.Field(token), WorkspaceStyle.DialogAction(save));
+        var inputs = WorkspaceStyle.Stack(WorkspaceStyle.Field(number, numberCaption), WorkspaceStyle.Field(head, headCaption),
+            WorkspaceStyle.Field(detail, detailCaption), WorkspaceStyle.Field(title, "Title"), WorkspaceStyle.Field(body, bodyCaption),
             WorkspaceStyle.Actions(option, optionText), WorkspaceStyle.DialogAction(run));
         var configure = CommandButton("Repository settings", () =>
         {
@@ -90,7 +95,7 @@ public sealed class GitHubPage : WorkspaceView
         proceed.Style = WorkspaceStyle.Get("PrimaryButton");
         Content = WorkspaceStyle.Stack(
             WorkspaceStyle.Section(releases ? "Publish GitHub release" : "GitHub Actions and pull requests",
-                action, WorkspaceStyle.Actions(proceed, configure)),
+                WorkspaceStyle.Field(action), WorkspaceStyle.Actions(proceed, configure)),
             WorkspaceStyle.Output(output));
     }
 
@@ -112,18 +117,25 @@ public sealed class GitHubPage : WorkspaceView
             profile.SaveProjects(data);
             FinishEdit();
             output.Text = "";
+            ((MainPage)Host).ShowToast("GitHub settings saved.");
         }
-        catch (Exception error) { ShowError(error); }
+        catch (Exception error)
+        {
+            ShowError(error);
+            ((MainPage)Host).ShowToast("Could not save GitHub settings.", "fail");
+        }
     }
 
     private void UpdateFields()
     {
         var index = Array.IndexOf(Actions, action.SelectedItem as string);
         number.IsVisible = index is >= 3 and <= 6 or 8 or 9;
+        numberCaption.Text = index switch { 6 => "Workflow ID", 8 or 9 => "Pull request number", _ => "Run ID" };
+        bodyCaption.Text = index switch { 8 => "Review comment", 10 => "Release notes", _ => "Description" };
         head.IsVisible = index is 0 or 6 or 7 or 10;
-        head.Placeholder = index switch { 0 => "Filter by branch (optional)", 10 => "Existing Git tag", _ => "Branch" };
+        headCaption.Text = index switch { 0 => "Filter by branch (optional)", 10 => "Existing Git tag", _ => "Branch" };
         detail.IsVisible = index is 7 or 8 or 9;
-        detail.Placeholder = index switch { 7 => "Base branch", 8 => "APPROVE, REQUEST_CHANGES, or COMMENT", _ => "Merge method (merge, squash, rebase)" };
+        detailCaption.Text = index switch { 7 => "Base branch", 8 => "APPROVE, REQUEST_CHANGES, or COMMENT", _ => "Merge method (merge, squash, rebase)" };
         title.IsVisible = index is 7 or 10;
         body.IsVisible = index is 7 or 8 or 10;
         option.IsVisible = optionText.IsVisible = index is 7 or 10;
@@ -140,6 +152,11 @@ public sealed class GitHubPage : WorkspaceView
     {
         if (active is not null || action.SelectedItem is not string command)
             return;
+        void Report(string result, string status)
+        {
+            if (IsLoaded)
+                ((MainPage)Host).ShowToast($"GitHub · {command}: {result}", status);
+        }
         if (sender == run) FinishEdit();
         using var request = new CancellationTokenSource();
         active = request;
@@ -183,17 +200,27 @@ public sealed class GitHubPage : WorkspaceView
                 10 => await api.ReleaseAsync(reference, name, notes, flag, request.Token),
                 _ => null
             };
+            var mergeFailed = index == 9 && (bool?)result?["merged"] != true;
             output.Text = index switch
             {
                 0 => Describe(result?["workflow_runs"], "id", "name", "head_branch", "status", "conclusion"),
                 1 => Describe(result?["workflows"], "id", "name", "state"),
                 2 => Describe(result, "number", "title", "state", "html_url"),
-                9 when (bool?)result?["merged"] != true => "GitHub did not merge the pull request.",
+                9 when mergeFailed => "GitHub did not merge the pull request.",
                 _ => result?["html_url"]?.ToString() ?? "GitHub accepted the operation."
             };
+            Report(mergeFailed ? "failed" : "success", mergeFailed ? "fail" : "ok");
         }
-        catch (OperationCanceledException) { output.Text = "GitHub request canceled or timed out."; }
-        catch (Exception error) { output.Text = error.Message; }
+        catch (OperationCanceledException)
+        {
+            output.Text = request.IsCancellationRequested ? "GitHub request canceled." : "GitHub request timed out.";
+            Report(request.IsCancellationRequested ? "canceled" : "timed out", request.IsCancellationRequested ? "cancel" : "fail");
+        }
+        catch (Exception error)
+        {
+            output.Text = error.Message;
+            Report("failed", "fail");
+        }
         finally
         {
             active = null;

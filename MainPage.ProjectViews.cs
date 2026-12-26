@@ -143,12 +143,16 @@ public partial class MainPage
                 details.Add(PriorityLabel(ProjectPriority(project)) + " priority");
                 var environments = Records(project, "envs").Select(item => Field(item, "name", Field(item, "url")));
                 details.AddRange(environments.Where(value => value.Length > 0));
-                if (lastDeploy[id].FirstOrDefault() is { } deploy &&
-                    long.TryParse(Field(deploy, "start"), out var start) && start is > 0 and <= 253402300799999)
-                    details.Add($"Deployed {DateTimeOffset.FromUnixTimeMilliseconds(start).ToLocalTime():d}");
                 var subtitle = Caption(string.Join("  ·  ", details), 12);
                 subtitle.LineBreakMode = LineBreakMode.TailTruncation;
                 var info = new VerticalStackLayout { Spacing = 3, VerticalOptions = LayoutOptions.Center, Children = { title, subtitle } };
+                if (lastDeploy[id].FirstOrDefault() is { } deploy)
+                {
+                    var state = Field(deploy, "status", "Unknown");
+                    var date = long.TryParse(Field(deploy, "start"), out var start) && start is > 0 and <= 253402300799999
+                        ? $" · {DateTimeOffset.FromUnixTimeMilliseconds(start).ToLocalTime():d}" : "";
+                    info.Children.Add(ResultLabel(state, $"Last deploy · {ResultText(state)}{date}"));
+                }
                 ToolTipProperties.SetText(open, tree.Path(id) + Environment.NewLine + subtitle.Text);
                 content.Add(info, 1);
                 branch.Children.Add(row);
@@ -499,8 +503,6 @@ public partial class MainPage
         var metadata = $"T-{Field(task, "num")}  ·  {PriorityLabel(ProjectPriority(task))}";
         if ((int?)task["estimate"] is > 0 and var estimate)
             metadata += $"   {estimate} pts";
-        if ((bool?)task["blocked"] == true)
-            metadata += "  ·  Blocked";
         var details = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 6 };
         details.Add(PriorityDot(ProjectPriority(task)));
         details.Add(Caption(metadata, 11.5), 1);
@@ -553,8 +555,6 @@ public partial class MainPage
     {
         if (state == "doing" && (long?)task["startedAt"] is null or 0)
             task["startedAt"] = now;
-        if (state != "doing")
-            task["blocked"] = false;
         if (state != "done")
             task["doneAt"] = null;
         else if ((long?)task["doneAt"] is null or 0)
@@ -596,10 +596,15 @@ public partial class MainPage
             var position = anchor is not null ? tasks.IndexOf(anchor) + (after ? 1 : 0) : last is null ? tasks.Count : tasks.IndexOf(last) + 1;
             tasks.Insert(position, task);
             profile.SaveProjects(latest);
+            ShowToast("Task moved.");
             if (TaskPanel.IsVisible)
                 RenderTasks();
         }
-        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+        catch (Exception error)
+        {
+            System.Diagnostics.Debug.WriteLine(error);
+            ShowToast("Could not move task.", "fail");
+        }
     }
 
     private static BoxView PriorityDot(int priority)

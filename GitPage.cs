@@ -54,12 +54,12 @@ public sealed class GitPage : WorkspaceView
         Content = WorkspaceStyle.Stack(
             WorkspaceStyle.Section("Repository", new Label { Text = directory, LineBreakMode = LineBreakMode.CharacterWrap },
                 WorkspaceStyle.Actions(Quick("Fetch", "Fetch"), Quick("Pull", "Pull", true), Quick("Push", "Push", true), newBranch),
-                operation, WorkspaceStyle.Actions(run, cancel)),
+                WorkspaceStyle.Field(operation), WorkspaceStyle.Actions(run, cancel)),
             WorkspaceStyle.Output(output));
         Loaded += async (_, _) =>
         {
             if (active is null && output.Text is null)
-                await Execute("Status", "", false);
+                await Execute("Status", "", false, notify: false);
         };
     }
 
@@ -68,8 +68,13 @@ public sealed class GitPage : WorkspaceView
         active?.Cancel();
     }
 
-    private async Task Execute(string command, string name, bool confirm)
+    private async Task Execute(string command, string name, bool confirm, bool notify = true)
     {
+        void Report(string result, string status)
+        {
+            if (notify && IsLoaded)
+                ((MainPage)Host).ShowToast($"Git · {command}: {result}", status);
+        }
         if (active is not null)
             return;
         using var request = new CancellationTokenSource();
@@ -84,12 +89,18 @@ public sealed class GitPage : WorkspaceView
             output.Text = await GitStatus.RunAsync(directory, command, name, request.Token);
             if (output.Text.Length == 0)
                 output.Text = "Completed.";
+            Report("success", "ok");
         }
         catch (OperationCanceledException)
         {
             output.Text = request.IsCancellationRequested ? "Canceled." : "Git operation timed out.";
+            Report(output.Text, request.IsCancellationRequested ? "cancel" : "fail");
         }
-        catch (Exception error) { output.Text = error.Message; }
+        catch (Exception error)
+        {
+            output.Text = error.Message;
+            Report("failed", "fail");
+        }
         finally
         {
             active = null;

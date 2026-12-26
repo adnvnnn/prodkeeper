@@ -12,8 +12,8 @@ public partial class MainPage
         var environments = Records(project, "envs")
             .Where(item => Field(item, "url").Length != 0 || Field(item, "checkUrl").Length != 0).ToArray();
         if (environments.Length == 0)
-            return Section("No monitoring URL defined", Caption("Configure website URLs and health checks in Settings."),
-                Actions(ActionButton("Open settings", () => ShowProjectTab("settings", "health"), "PrimaryButton")));
+            return Section("No monitoring URL defined", Caption("Configure website URLs and health checks in Operations."),
+                Actions(ActionButton("Open Operations", () => ShowProjectTab("settings", "health"), "PrimaryButton")));
 
         var data = project.Root;
         return Stack(environments.Select(endpoint =>
@@ -41,7 +41,7 @@ public partial class MainPage
                 var detail = Field(sample, "error", Field(sample, "s") is "" or "0" ? status : $"HTTP {Field(sample, "s")}");
                 var stamp = long.TryParse(Field(sample, "t"), out var time) && time is >= 0 and <= 253402300799999
                     ? DateTimeOffset.FromUnixTimeMilliseconds(time).ToLocalTime().ToString("g") : "";
-                var bar = ActionButton("", () => ShowDialog($"{name} · {status}", Caption(stamp), new Label { Text = detail },
+                var bar = ActionButton("", () => ShowDialog(name, ResultLabel(ok ? "ok" : "fail", status), Caption(stamp), new Label { Text = detail },
                     Actions(ActionButton("Close", CloseDialog))), "TaskCheck");
                 bar.WidthRequest = 11;
                 bar.Margin = new Thickness(0, 0, 3, 4);
@@ -68,7 +68,9 @@ public partial class MainPage
                     try { await Launcher.Default.OpenAsync(address); }
                     catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
                 }));
-            return Section(name, Caption(target), metrics, track, Actions(actions.ToArray()));
+            var summary = result is null ? Caption(target) : (bool?)result["ok"] == true
+                ? ResultLabel("ok", $"Healthy · {target}") : ResultLabel("fail", $"Check failed · {target}");
+            return Section(name, summary, metrics, track, Actions(actions.ToArray()));
         }).ToArray());
     }
 

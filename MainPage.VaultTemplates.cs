@@ -25,11 +25,11 @@ public partial class MainPage
         TemplateFields.IsVisible = IsTemplate;
         var fields = VaultFields(SelectedVaultKind);
         VaultUser.IsVisible = fields.User != null;
-        VaultUser.Placeholder = fields.User;
+        VaultUserCaption.Text = fields.User;
         VaultUrl.IsVisible = fields.Address != null;
-        VaultUrl.Placeholder = fields.Address;
+        VaultUrlCaption.Text = fields.Address;
         VaultSecretRow.IsVisible = fields.Secret != null;
-        VaultSecret.Placeholder = fields.Secret;
+        VaultSecretCaption.Text = fields.Secret;
     }
 
     private void ClearTemplateFields()

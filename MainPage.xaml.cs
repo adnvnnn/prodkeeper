@@ -328,13 +328,13 @@ public partial class MainPage : ContentPage
             var directory = previousProfile ?? await PickPreviousAsync();
             if (directory is null)
                 return;
-            var password = new Entry { Placeholder = "Previous master password", IsPassword = true };
+            var password = new Entry { IsPassword = true };
             var message = new Label();
             var load = new Button { Text = "Import previous profile" };
             var page = new ContentPage
             {
                 Title = "Import previous profile",
-                Content = new VerticalStackLayout { Padding = 24, Spacing = 12, Children = { PasswordField(password), load, message } }
+                Content = new VerticalStackLayout { Padding = 24, Spacing = 12, Children = { PasswordField(password, "Previous master password"), load, message } }
             };
             load.Clicked += async (_, _) =>
             {
@@ -462,11 +462,53 @@ public partial class MainPage : ContentPage
         ParentProject.ItemsSource = parents;
         ParentProject.SelectedItem = parents.Find(p => p.Id == parent) ?? parents[0];
         FillProjectFields(item);
+        ProjectDeleteButton.IsVisible = item is not null;
         WorkspacePanel.Children.Remove(ProjectEditor);
         ProjectEditor.IsVisible = true;
         ProjectEditMessage.Text = "";
         ShowDialog(target is not null ? "Edit project" : defaultParent.Length > 0 ? "New subproject" : "New project", ProjectEditor);
-        ProjectName.Focus();
+        FocusDialogField(ProjectName);
+    }
+
+    private async void OnDeleteProject(object? sender, EventArgs e)
+    {
+        if (editingProject is not { } target || !profile.IsUnlocked)
+            return;
+        try
+        {
+            var prompt = $"Delete “{target.Label}” and its tasks, sprints and settings? This cannot be undone. " +
+                "Subprojects move up one level. Local files, operation history and vault entries are kept.";
+            if (!await DisplayAlertAsync("Delete project", prompt, "Delete", "Cancel") ||
+                !profile.IsUnlocked || editingProject != target || !DialogOverlay.IsVisible)
+                return;
+
+            if (runningCommands.Keys.Any(key => key.Project == target.Id))
+                throw new InvalidOperationException("Stop running project commands before deleting this project.");
+            var data = profile.ReadProjects();
+            var project = Find(data, "projects", target) ?? throw new InvalidOperationException("Project no longer exists.");
+            var projects = data["projects"]!.AsArray();
+            var tree = new ProjectHierarchy(projects.OfType<JsonObject>());
+            var parent = ProjectHierarchy.Parent(project);
+            foreach (var child in projects.OfType<JsonObject>().Where(p => ProjectHierarchy.Parent(p) == target.Id))
+                tree.SetParent(child, parent);
+            projects.Remove(project);
+            profile.SaveProjects(data);
+
+            CloseDialog();
+            editingProject = null;
+            expandedProjects.Remove(target.Id);
+            visitIndex -= visits.Take(visitIndex + 1).Count(v => v.ProjectId == target.Id);
+            visits.RemoveAll(v => v.ProjectId == target.Id);
+            Projects.ItemsSource = Choices(data, "projects", "name");
+            RefreshProjectCards();
+            ShowSection("Projects");
+            ShowToast("Project deleted.");
+        }
+        catch (Exception error)
+        {
+            ProjectEditMessage.Text = error.Message;
+            ShowToast("Could not delete project.", "fail");
+        }
     }
 
     private void ShowVaultEditor(string heading) =>
@@ -482,6 +524,8 @@ public partial class MainPage : ContentPage
         var choices = Choices(data, "projects", "name");
         choices.Insert(0, new Choice("", "Global"));
         var owner = (string?)current?["projectId"] ?? (section == "Project" ? (Projects.SelectedItem as Choice)?.Id : "");
+        if (!string.IsNullOrEmpty(owner) && !choices.Any(choice => choice.Id == owner))
+            choices.Add(new Choice(owner, "Deleted project"));
         VaultOwner.ItemsSource = choices;
         VaultOwner.SelectedItem = choices.Find(choice => choice.Id == owner) ?? choices[0];
         VaultSecret.IsPassword = true;
@@ -492,15 +536,15 @@ public partial class MainPage : ContentPage
         VaultPanel.Children.Remove(VaultEditor);
         VaultEditor.IsVisible = true;
         ShowDialog(heading, VaultEditor);
-        VaultLabel.Focus();
+        FocusDialogField(VaultLabel);
     }
 
-    private static Grid PasswordField(Entry entry)
+    private static View PasswordField(Entry entry, string title)
     {
         var row = new Grid();
         row.Add(entry);
         AddPasswordEye(row, entry);
-        return row;
+        return WorkspaceStyle.Field(row, title);
     }
 
     private static void AddPasswordEye(Grid row, Entry entry)
@@ -588,6 +632,7 @@ public partial class MainPage : ContentPage
             var document = read();
             var items = (JsonArray)(document[field] ??= new JsonArray());
             var item = Find(document, field, picker == Projects ? editingProject : picker.SelectedItem);
+            var creating = item is null;
             if (item is null)
             {
                 item = new JsonObject { ["id"] = Guid.NewGuid().ToString() };
@@ -605,6 +650,8 @@ public partial class MainPage : ContentPage
                     expandedProjects.Add(parent.Id);
             }
             save(document);
+            if (picker == Projects)
+                ShowToast(creating ? "Project added." : "Project updated.");
             var choices = Choices(document, field, label);
             picker.ItemsSource = choices;
             if (picker == Projects)
@@ -621,6 +668,8 @@ public partial class MainPage : ContentPage
         catch (Exception error)
         {
             (picker == Projects ? ProjectEditMessage : VaultEditMessage).Text = error.Message;
+            if (picker == Projects)
+                ShowToast("Could not save project.", "fail");
         }
     }
 
@@ -776,17 +825,17 @@ public partial class MainPage : ContentPage
         catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
     }
 
-    private async void OnPasswordSettings(object? sender, EventArgs e)
+    private void ShowPasswordSettings()
     {
-        var current = new Entry { Placeholder = "Current master password", IsPassword = true };
-        var replacement = new Entry { Placeholder = "New master password", IsPassword = true };
-        var confirmation = new Entry { Placeholder = "Confirm new master password", IsPassword = true };
-        var message = new Label();
-        var change = new Button { Text = "Change password" };
-        var form = new VerticalStackLayout
+        var current = new Entry { IsPassword = true };
+        var replacement = new Entry { IsPassword = true };
+        var confirmation = new Entry { IsPassword = true };
+        var message = new Label { Text = "", Style = WorkspaceStyle.Get("DialogMessage") };
+        var change = new Button { Text = "Change password", Style = WorkspaceStyle.Get("DialogPrimary") };
+        var footer = new HorizontalStackLayout
         {
-            Padding = 24, Spacing = 12,
-            Children = { PasswordField(current), PasswordField(replacement), PasswordField(confirmation), change, message }
+            HorizontalOptions = LayoutOptions.End, Margin = new Thickness(0, 8, 0, 0), Spacing = 8,
+            Children = { ActionButton("Cancel", CloseDialog, "NavButton"), change }
         };
         change.Clicked += (_, _) =>
         {
@@ -795,12 +844,18 @@ public partial class MainPage : ContentPage
                 if (replacement.Text != confirmation.Text)
                     throw new ArgumentException("The new passwords must match.");
                 profile.ChangePassword(current.Text ?? "", replacement.Text ?? "");
-                message.Text = "Master password changed.";
+                CloseDialog();
+                ShowToast("Master password changed.");
             }
             catch (Exception error) { message.Text = error.Message; }
             finally { current.Text = replacement.Text = confirmation.Text = ""; }
         };
-        await Navigation.PushAsync(new ContentPage { Title = "Master password", Content = form });
+        ShowDialog("Change master password", 480,
+            PasswordField(current, "Current master password"),
+            PasswordField(replacement, "New master password"),
+            PasswordField(confirmation, "Confirm new master password"),
+            message, footer);
+        FocusDialogField(current);
     }
 
 }

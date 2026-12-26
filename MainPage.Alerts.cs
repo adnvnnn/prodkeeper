@@ -160,6 +160,7 @@ public partial class MainPage
         var count = currentAlerts.Count;
         var critical = currentAlerts.Any(alert => alert.Severity == "bad");
         AlertBadge.IsVisible = count > 0;
+        ApplyStatusColor(AlertBadge, VisualElement.BackgroundColorProperty, critical ? "bad" : "warn");
         AlertCount.Text = count > 99 ? "99+" : count.ToString();
         SemanticProperties.SetDescription(AlertsButton, count == 0 ? "Alerts" : $"{count} alerts");
         if (count == 0)
@@ -232,9 +233,8 @@ public partial class MainPage
             WidthRequest = 8, HeightRequest = 8, CornerRadius = 4,
             VerticalOptions = LayoutOptions.Start, Margin = new Thickness(0, 5, 0, 0)
         };
-        dot.SetAppThemeColor(BoxView.ColorProperty,
-            Color.FromArgb(item.Severity == "bad" ? "#181818" : "#505050"),
-            Color.FromArgb(item.Severity == "bad" ? "#FAFAFA" : "#C4C4C4"));
+        var severity = item.Severity == "bad" ? "bad" : "warn";
+        ApplyStatusColor(dot, BoxView.ColorProperty, severity);
         if (dismissed)
             dot.Opacity = 0.35;
         row.Add(dot);
@@ -243,6 +243,7 @@ public partial class MainPage
             Text = $"{item.ProjectName} — {item.Text}",
             LineBreakMode = LineBreakMode.WordWrap, VerticalOptions = LayoutOptions.Center
         };
+        ApplyStatusColor(text, Label.TextColorProperty, severity);
         if (dismissed)
             text.Opacity = 0.65;
         row.Add(text, 1);
@@ -277,22 +278,22 @@ public partial class MainPage
     private void OnOperationCompleted(string projectId, string title, string status)
     {
         var label = status == "ok" ? "success" : status is "cancel" or "killed" ? "stopped" : "failed";
-        ShowToast($"{title}: {label}", status != "ok" && status is not ("cancel" or "killed"));
+        ShowToast($"{title}: {label}", status);
         SyncAlerts();
     }
 
-    internal void ShowToast(string message, bool bad = false)
+    internal void ShowToast(string message, string status = "ok")
     {
+        if (!profile.IsUnlocked)
+            return;
         ToastLabel.Text = message;
-        ToastLabel.SetAppThemeColor(Label.TextColorProperty,
-            Color.FromArgb(bad ? "#181818" : "#262626"),
-            Color.FromArgb(bad ? "#FAFAFA" : "#EAEAEA"));
+        ApplyStatusColor(ToastLabel, Label.TextColorProperty, status);
         Toast.IsVisible = true;
         toastToken?.Cancel();
         toastToken?.Dispose();
         var token = new CancellationTokenSource();
         toastToken = token;
-        _ = Task.Delay(bad ? 4500 : 2200, token.Token).ContinueWith(task =>
+        _ = Task.Delay(status == "fail" ? 4500 : 2200, token.Token).ContinueWith(task =>
         {
             if (!task.IsCanceled)
                 MainThread.BeginInvokeOnMainThread(() =>

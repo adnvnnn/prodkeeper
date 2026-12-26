@@ -4,6 +4,48 @@ internal static class WorkspaceStyle
 {
     internal static Style Get(string key) => (Style)Application.Current!.Resources[key];
 
+    internal static string ResultText(string state) => state switch
+    {
+        "ok" => "Success", "fail" => "Failed", "cancel" or "killed" => "Stopped",
+        "running" => "Running", _ => state
+    };
+
+    internal static void ApplyStatusColor(BindableObject target, BindableProperty property, string state)
+    {
+        var (light, dark) = state switch
+        {
+            "ok" => ("#15733B", "#65DC93"),
+            "fail" or "bad" => ("#B42318", "#FF8982"),
+            "warn" => ("#A14700", "#FFB45C"),
+            _ => ("#595959", "#B9B9B9")
+        };
+        target.SetAppThemeColor(property, Color.FromArgb(light), Color.FromArgb(dark));
+    }
+
+    internal static Label ResultLabel(string state, string? text = null)
+    {
+        var label = new Label { Text = text ?? ResultText(state), FontSize = 12.5 };
+        ApplyStatusColor(label, Label.TextColorProperty, state);
+        return label;
+    }
+
+    internal static View Field(View input, string? title = null) =>
+        Field(input, new Label { Text = title ?? (input as Picker)?.Title });
+
+    internal static View Field(View input, Label caption)
+    {
+        if (input is Picker picker)
+        {
+            SemanticProperties.SetDescription(picker, caption.Text);
+            picker.Title = null;
+        }
+        caption.FontSize = 13;
+
+        var group = new VerticalStackLayout { Spacing = 4, Children = { caption, input } };
+        group.SetBinding(View.IsVisibleProperty, new Binding(nameof(View.IsVisible), source: input));
+        return group;
+    }
+
     internal static BoxView Divider()
     {
         var rule = new BoxView { HeightRequest = 1, VerticalOptions = LayoutOptions.End, InputTransparent = true };

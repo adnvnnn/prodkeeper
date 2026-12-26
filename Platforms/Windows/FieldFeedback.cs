@@ -15,7 +15,8 @@ internal static class FieldFeedback
         // MAUI puts Title in a separate header row. Keep the full height for the input.
         var combo = handler.PlatformView;
         combo.PlaceholderText = picker.Title ?? string.Empty;
-        Xaml.Automation.AutomationProperties.SetName(combo, picker.Title ?? string.Empty);
+        if (!string.IsNullOrEmpty(picker.Title))
+            Xaml.Automation.AutomationProperties.SetName(combo, picker.Title);
     }
 
     // Keep the MAUI hint intact, including hints changed while the field has focus.
@@ -30,9 +31,9 @@ internal static class FieldFeedback
             label.Opacity = input.FocusState == Xaml.FocusState.Unfocused ? 1 : 0;
     }
 
-    private static void KeepUniformOutline(object sender, Xaml.RoutedEventArgs args)
+    private static void KeepUniformOutline(Xaml.Controls.Control input)
     {
-        if (sender is not Xaml.Controls.Control input || VisualTreeHelper.GetChildrenCount(input) == 0
+        if (VisualTreeHelper.GetChildrenCount(input) == 0
             || VisualTreeHelper.GetChild(input, 0) is not NativeElement root)
             return;
 
@@ -99,8 +100,15 @@ internal static class FieldFeedback
             input.CornerRadius = new Microsoft.UI.Xaml.CornerRadius(8);
             input.BorderThickness = new Microsoft.UI.Xaml.Thickness(1);
             input.UseSystemFocusVisuals = false;
-            input.Loaded += KeepUniformOutline;
+            // Dynamically created fields can receive focus before Loaded.
+            input.ApplyTemplate();
+            KeepUniformOutline(input);
             var hovered = false;
+            input.Loaded += (_, _) =>
+            {
+                KeepUniformOutline(input);
+                UpdateBorder();
+            };
             void UpdateBorder()
             {
                 var dark = input.ActualTheme == Microsoft.UI.Xaml.ElementTheme.Dark;

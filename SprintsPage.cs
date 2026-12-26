@@ -150,7 +150,6 @@ public sealed class SprintsPage : WorkspaceView
                 task["sprintId"] = "";
                 task["status"] = "backlog";
                 task["startedAt"] = 0;
-                task["blocked"] = false;
             }
             profile.SaveProjects(data);
             Refresh();

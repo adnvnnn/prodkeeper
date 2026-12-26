@@ -18,7 +18,7 @@ public partial class MainPage
         "db" => "Databases",
         "backup" => "Backup",
         "vault" => "Vault",
-        "settings" => "Settings",
+        "settings" => "Operations",
         _ => key
     };
 
@@ -46,7 +46,7 @@ public partial class MainPage
             DashboardCard("db", "\uE950"),
             DashboardCard("backup", "\uE74E"),
             DashboardCard("vault", "\uE72E"),
-            DashboardCard("settings", "\uE713")
+            DashboardCard("settings", "\uE768")
         ], 230);
     }
 

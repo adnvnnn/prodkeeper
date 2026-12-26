@@ -52,7 +52,8 @@ public sealed class ProjectOperationsPage : WorkspaceView
     private readonly Picker items = new() { Title = "Saved configuration" };
     private readonly FlexLayout form = new() { Wrap = FlexWrap.Wrap, AlignItems = FlexAlignItems.Start, JustifyContent = FlexJustify.SpaceBetween };
     private readonly Label output = new() { FontFamily = "Consolas" };
-    private readonly Label history = new();
+    private readonly VerticalStackLayout history = new() { Spacing = 8 };
+    private readonly Label outcome = new() { FontFamily = "Consolas", IsVisible = false };
     private readonly Button save = new() { Text = "Save" };
     private readonly Button run = new() { Text = "Run" };
     private readonly Button add = new() { Text = "New configuration" };
@@ -106,6 +107,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 }
                 profile.SaveProjects(data);
                 RefreshItems();
+                outcome.IsVisible = false;
                 output.Text = "";
                 (Host as MainPage)?.SyncAlerts();
             }
@@ -119,14 +121,14 @@ public sealed class ProjectOperationsPage : WorkspaceView
         {
             "database" => "Database operations",
             "delivery" => "Deploy and publish",
-            "project-settings" => "Project configuration",
+            "project-settings" => "Operations",
             _ => availableOperations[0].Label
         };
         if (consoleOnly)
         {
             stop.Text = "Stop";
             stop.Style = WorkspaceStyle.Get("DangerButton");
-            Content = WorkspaceStyle.Stack(WorkspaceStyle.Output(output, scrollable: true), WorkspaceStyle.Actions(stop));
+            Content = WorkspaceStyle.Stack(WorkspaceStyle.Output(output, scrollable: true), outcome, WorkspaceStyle.Actions(stop));
         }
         else
         {
@@ -137,7 +139,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 var previous = items.SelectedItem;
                 if (create) items.SelectedIndex = -1;
                 RefreshForm();
-                Edit(Current.Label, editor, () => items.SelectedItem = previous);
+                Edit($"{(create ? "New" : "Edit")} configuration · {Current.Label}", editor, () => items.SelectedItem = previous);
             }
             add.Clicked += (_, _) => Configure(true);
             bool IsProjectCommand() => group == "project-settings" && category.SelectedIndex >= 0
@@ -152,15 +154,16 @@ public sealed class ProjectOperationsPage : WorkspaceView
             var edit = CommandButton("Configure", () => Configure(false));
             edit.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: save));
             var recent = CommandButton("Recent operations", () => { RefreshHistory(); Edit("Recent project operations", history); });
-            var result = WorkspaceStyle.Output(output);
+            var result = WorkspaceStyle.Stack(WorkspaceStyle.Output(output), outcome);
             category.SelectedIndexChanged += (_, _) =>
             {
                 var command = IsProjectCommand();
+                outcome.IsVisible = false;
                 run.Text = command ? Current.Label : "Run";
                 stop.IsVisible = result.IsVisible = !command;
             };
             Content = WorkspaceStyle.Stack(
-                WorkspaceStyle.Section(heading, category, WorkspaceStyle.Actions(items, add, remove),
+                WorkspaceStyle.Section(heading, WorkspaceStyle.Field(category), WorkspaceStyle.Actions(WorkspaceStyle.Field(items), add, remove),
                     WorkspaceStyle.Actions(run, edit, stop, recent)),
                 result);
         }
@@ -397,6 +400,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
             profile.SaveProjects(data);
             RefreshItems(ProjectOperations.Text(settings, "id"));
             FinishEdit();
+            outcome.IsVisible = false;
             output.Text = "";
         }
         catch (Exception error) { ShowError(error); }
@@ -406,6 +410,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
     {
         if (active is not null)
             return;
+        outcome.IsVisible = false;
         var project = Project(profile.ReadProjects());
         var settings = Selection(project);
         if (settings is null)
@@ -442,6 +447,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         category.IsEnabled = items.IsEnabled = form.IsEnabled = save.IsEnabled = add.IsEnabled = run.IsEnabled = false;
         stop.IsEnabled = operation.Kind != "database-restore";
         output.Text = "Running…";
+        string? exitCode = null;
         var buffer = new StringBuilder();
         var outputChanged = false;
         var consoleRefresh = Host.Dispatcher.CreateTimer();
@@ -489,7 +495,8 @@ public sealed class ProjectOperationsPage : WorkspaceView
                     : await Task.Run(() => ProjectOperations.RunAsync(operation.Kind, project, settings, vault, Append, request.Token));
                 artifact = result.Artifact;
                 status = result.ExitCode == 0 ? "ok" : "fail";
-                output.Text = $"{buffer}\nExit code {result.ExitCode}\n{artifact}".Trim();
+                exitCode = $"Exit code {result.ExitCode}";
+                output.Text = $"{buffer}\n{artifact}".Trim();
             }
         }
         catch (OperationCanceledException error) when (request.IsCancellationRequested || operation.Kind == "deploy" && error.CancellationToken == default)
@@ -502,6 +509,9 @@ public sealed class ProjectOperationsPage : WorkspaceView
         {
             consoleRefresh.Stop();
             consoleRefresh.Tick -= FlushOutput;
+            outcome.Text = exitCode ?? WorkspaceStyle.ResultText(status);
+            WorkspaceStyle.ApplyStatusColor(outcome, Label.TextColorProperty, status);
+            outcome.IsVisible = true;
             active = null;
             restoring = false;
             category.IsEnabled = items.IsEnabled = form.IsEnabled = save.IsEnabled = add.IsEnabled = run.IsEnabled = true;
@@ -511,7 +521,8 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 stop.IsVisible = false;
             if (profile.IsUnlocked)
             {
-                try { Record(operation, settings, started, status, artifact, healthResult, output.Text); }
+                var log = exitCode is null ? output.Text : $"{output.Text}\n{exitCode}".Trim();
+                try { Record(operation, settings, started, status, artifact, healthResult, log); }
                 catch (Exception error) { output.Text += "\nCould not save history. " + error.Message; }
                 OperationCompleted?.Invoke(projectId, ProjectOperations.Text(settings, "name", operation.Label), status);
             }
@@ -574,9 +585,15 @@ public sealed class ProjectOperationsPage : WorkspaceView
         var data = profile.ReadProjects();
         var entries = (data["history"] as JsonArray ?? []).OfType<JsonObject>()
             .Where(item => ProjectOperations.Text(item, "projectId") == projectId)
-            .Take(15)
-            .Select(item => $"{ProjectOperations.Text(item, "title")} · {ProjectOperations.Text(item, "status")}");
-        history.Text = string.Join("\n", entries);
+            .Take(15);
+        history.Children.Clear();
+        foreach (var item in entries)
+        {
+            var row = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 12 };
+            row.Add(new Label { Text = ProjectOperations.Text(item, "title") });
+            row.Add(WorkspaceStyle.ResultLabel(ProjectOperations.Text(item, "status")), 1);
+            history.Children.Add(row);
+        }
     }
 
     private sealed record Operation(string Label, string Kind, string Group, string[] Fields);

@@ -11,12 +11,12 @@ public sealed class FeatureFlagsPage : WorkspaceView
     private readonly string projectId;
     private readonly Picker flags = new() { Title = "Feature flag" };
     private readonly Picker environments = new() { Title = "Environment" };
-    private readonly Entry key = new() { Placeholder = "Flag key" };
-    private readonly Entry description = new() { Placeholder = "Description" };
+    private readonly Entry key = new();
+    private readonly Entry description = new();
     private readonly Picker kind = new() { Title = "Flag type", ItemsSource = new[] { "On / off", "Gradual rollout", "A/B test" } };
     private readonly Switch enabled = new();
-    private readonly Entry percent = new() { Placeholder = "Rollout percentage", Keyboard = Keyboard.Numeric };
-    private readonly Entry variants = new() { Placeholder = "Variants (control:50,new:50)" };
+    private readonly Entry percent = new() { Keyboard = Keyboard.Numeric };
+    private readonly Entry variants = new() { Placeholder = "control:50,new:50" };
     private readonly Entry path = new() { Placeholder = "config/flags.{env}.json" };
 
     public FeatureFlagsPage(ContentPage host, EncryptedProfile profile, string projectId) : base(host)
@@ -33,9 +33,10 @@ public sealed class FeatureFlagsPage : WorkspaceView
         RefreshFlags();
 
         var save = Button("Save flag", (_, _) => Save());
-        var editor = WorkspaceStyle.Stack(key, description, kind, variants, environments,
-            WorkspaceStyle.Actions(new Label { Text = "Enabled" }, enabled), percent, WorkspaceStyle.DialogAction(save));
-        var export = WorkspaceStyle.Stack(path, WorkspaceStyle.DialogAction(Button("Write JSON files", Write)));
+        var editor = WorkspaceStyle.Stack(WorkspaceStyle.Field(key, "Flag key"), WorkspaceStyle.Field(description, "Description"),
+            WorkspaceStyle.Field(kind), WorkspaceStyle.Field(variants, "Variants"), WorkspaceStyle.Field(environments),
+            WorkspaceStyle.Actions(new Label { Text = "Enabled" }, enabled), WorkspaceStyle.Field(percent, "Rollout percentage"), WorkspaceStyle.DialogAction(save));
+        var export = WorkspaceStyle.Stack(WorkspaceStyle.Field(path, "Output file path"), WorkspaceStyle.DialogAction(Button("Write JSON files", Write)));
         void OpenFlag(bool create)
         {
             var previous = flags.SelectedItem;
@@ -54,7 +55,7 @@ public sealed class FeatureFlagsPage : WorkspaceView
         flags.SelectedIndexChanged += (_, _) => UpdateActions();
         UpdateActions();
         Content = WorkspaceStyle.Stack(
-            WorkspaceStyle.Section("Flag configuration", flags, WorkspaceStyle.Actions(
+            WorkspaceStyle.Section("Flag configuration", WorkspaceStyle.Field(flags), WorkspaceStyle.Actions(
                 CommandButton("New flag", () => OpenFlag(true)), edit, delete,
                 CommandButton("JSON output", () =>
                 {

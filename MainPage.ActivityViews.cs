@@ -118,7 +118,7 @@ public partial class MainPage
         AddSection("General", general);
         AddSection("Security and data",
             Actions(ActionButton("Lock now", () => OnLock(null, EventArgs.Empty), "PrimaryButton"),
-                ActionButton("Change master password", () => OnPasswordSettings(null, EventArgs.Empty)),
+                ActionButton("Change master password", ShowPasswordSettings),
                 ActionButton("Save backup", () => OnExport(null, EventArgs.Empty)),
                 ActionButton("Import previous profile", () => OnRestorePrevious(null, EventArgs.Empty))),
             Caption("Projects, activity and secrets are encrypted on disk. Backups include all data and secrets."),
@@ -191,21 +191,14 @@ public partial class MainPage
                     ColumnSpacing = 12, Padding = new Thickness(4, 8) };
                 detail.Add(new VerticalStackLayout { Children = { new Label { Text = title }, Caption(name) } });
                 var state = Field(item, "status");
-                var badge = Caption(state switch
-                {
-                    "ok" => "Success", "fail" => "Failed", "cancel" or "killed" => "Stopped", _ => state
-                });
-                if (state == "ok")
-                    badge.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb("#686868"), Color.FromArgb("#999999"));
-                if (state == "fail")
-                    badge.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb("#181818"), Color.FromArgb("#FAFAFA"));
+                var badge = ResultLabel(state);
                 badge.VerticalOptions = LayoutOptions.Center;
                 detail.Add(badge, 1);
                 void OpenLog()
                 {
                     var log = Field(item, "log", Field(item, "error"));
                     var output = new Label { Text = log.Length == 0 ? "No output was recorded." : log, FontFamily = "Consolas" };
-                    ShowDialog(title, Caption(badge.Text), Output(output, scrollable: true), Actions(ActionButton("Close", CloseDialog)));
+                    ShowDialog(title, ResultLabel(state), Output(output, scrollable: true), Actions(ActionButton("Close", CloseDialog)));
                 }
                 var open = ActionButton("Log", OpenLog, "NavButton");
                 ToolTipProperties.SetText(open, "View operation log");
@@ -265,7 +258,8 @@ public partial class MainPage
             var category = Array.IndexOf(VaultKinds, Field(item, "kind"));
             var kind = category >= 0 ? (string)VaultKind.ItemsSource[category]! : "Other";
             var fields = VaultFields(Field(item, "kind"));
-            var caption = string.Join("  ·  ", new[] { kind, owner is null ? "Global" : Field(owner, "name"),
+            var ownerName = owner is not null ? Field(owner, "name") : Field(item, "projectId").Length == 0 ? "Global" : "Deleted project";
+            var caption = string.Join("  ·  ", new[] { kind, ownerName,
                 fields.User == null ? "" : Field(item, "username"), fields.Address == null ? "" : Field(item, "url") }
                 .Where(text => text.Length != 0));
             var label = Field(item, "label");
