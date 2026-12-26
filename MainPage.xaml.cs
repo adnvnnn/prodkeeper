@@ -56,15 +56,16 @@ public partial class MainPage : ContentPage
         }
         if (unlocked)
             ApplyTheme((string?)profile.ReadProjects()["settings"]?["theme"]);
-        var previousFound = previousProfile is not null && !profile.Exists;
-        var setup = !profile.Exists && !previousFound;
+        var exists = profile.Exists;
+        var previousFound = previousProfile is not null && !exists;
+        var setup = !exists && !previousFound;
         LoginTitle.Text = setup ? "Create master password" : "ProdKeeper";
         LoginHint.IsVisible = setup || previousFound;
         LoginHint.Text = setup ? "Use at least 8 characters. Keep this password safe."
             : "Enter your previous master password to import your profile.";
         OpenButton.Text = previousFound ? "Unlock and import" : setup ? "Create password and sign in" : "Unlock";
-        ConfirmPasswordRow.IsVisible = !profile.Exists && !previousFound;
-        ImportButton.IsVisible = BrowsePrevious.IsVisible = !profile.Exists;
+        ConfirmPasswordRow.IsVisible = setup;
+        ProfileImportActions.IsVisible = !exists;
         TaskPanel.IsVisible = false;
         Projects.ItemsSource = unlocked ? Choices(profile.ReadProjects(), "projects", "name") : null;
         VaultEntries.ItemsSource = unlocked ? Choices(profile.ReadVault(), "entries", "label") : null;
@@ -330,23 +331,19 @@ public partial class MainPage : ContentPage
         try
         {
             var directory = previousProfile ?? await PickPreviousAsync();
-            if (directory is null)
+            if (directory is null || !profile.IsUnlocked)
                 return;
             var password = new Entry { IsPassword = true };
             var load = new Button { Text = "Import previous profile" };
-            var page = new ContentPage
-            {
-                Title = "Import previous profile",
-                Content = new VerticalStackLayout { Padding = 24, Spacing = 12, Children = { PasswordField(password, "Previous master password"), load } }
-            };
-            load.Clicked += async (_, _) =>
+            load.Clicked += (_, _) =>
             {
                 load.IsEnabled = false;
                 try
                 {
                     profile.ImportPrevious(directory, password.Text ?? "", preserveCurrent: true);
-                    await Navigation.PopAsync();
+                    CloseDialog();
                     Refresh();
+                    ShowToast("Previous profile imported");
                 }
                 catch (Exception error)
                 {
@@ -359,9 +356,10 @@ public partial class MainPage : ContentPage
                     load.IsEnabled = true;
                 }
             };
-            await Navigation.PushAsync(page);
+            ShowDialog("Import previous profile", 480, PasswordField(password, "Previous master password"), EditorFooter(load));
+            FocusDialogField(password);
         }
-        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+        catch (Exception error) { ShowToast(error.Message, "fail"); }
     }
 
     private async Task OpenAsync(Func<string, Task> action)
@@ -850,8 +848,9 @@ public partial class MainPage : ContentPage
                 return;
             var path = Path.Combine(folder, $"ProdKeeper-{DateTime.Now:yyyyMMdd-HHmmss}.pkbak");
             profile.Export(path);
+            ShowToast("Encrypted backup saved");
         }
-        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+        catch (Exception error) { ShowToast(error.Message, "fail"); }
     }
 
     private void ShowPasswordSettings()
@@ -860,12 +859,8 @@ public partial class MainPage : ContentPage
         var replacement = new Entry { IsPassword = true };
         var confirmation = new Entry { IsPassword = true };
         var message = new Label { Text = "", Style = WorkspaceStyle.Get("DialogMessage") };
-        var change = new Button { Text = "Change password", Style = WorkspaceStyle.Get("DialogPrimary") };
-        var footer = new HorizontalStackLayout
-        {
-            HorizontalOptions = LayoutOptions.End, Margin = new Thickness(0, 8, 0, 0), Spacing = 8,
-            Children = { ActionButton("Cancel", CloseDialog, "NavButton"), change }
-        };
+        var change = new Button { Text = "Change password" };
+        var footer = EditorFooter(change);
         change.Clicked += (_, _) =>
         {
             message.Text = "";
