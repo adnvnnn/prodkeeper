@@ -19,13 +19,6 @@ public partial class MainPage
     private static string Field(JsonObject item, string key, string fallback = "") =>
         ProjectOperations.Text(item, key, fallback);
 
-    private static Label Caption(string text, double size = 12.5)
-    {
-        var label = new Label { Text = text, FontSize = size };
-        label.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb("#595959"), Color.FromArgb("#B9B9B9"));
-        return label;
-    }
-
     private Button ActionButton(string caption, Action action, string? style = null)
     {
         var button = new Button { Text = caption };
@@ -49,7 +42,7 @@ public partial class MainPage
         {
             var create = ActionButton("Add first project", () => OnNewProject(null, EventArgs.Empty), "PrimaryButton");
             create.HorizontalOptions = LayoutOptions.Start;
-            ProjectCards.Children.Add(create);
+            ProjectCards.Children.Add(Section("No projects yet", Caption("Create a project to organize tasks, environments and operations."), create));
             ProjectsActions.IsVisible = false;
             return;
         }
@@ -348,7 +341,7 @@ public partial class MainPage
         var data = snapshot ?? profile.ReadProjects();
         if (section == "Tasks")
         {
-            var filters = Actions(TaskFilterButtons().ToArray());
+            var filters = Tabs(TaskFilterButtons().ToArray());
             AlignToolbar(filters);
             TaskOverview.Children.Add(Panel(filters, new Thickness(14, 9)));
             var groups = new List<(View Panel, int Count)>();
@@ -380,7 +373,7 @@ public partial class MainPage
         if (project is null)
             return;
         var projectId = Field(project, "id");
-        TaskOverview.Children.Add(Toolbar(Actions(
+        TaskOverview.Children.Add(Toolbar(Tabs(
             ActionButton("Board", () => SwitchTasks(list: false), taskList ? "NavButton" : "SelectedTab"),
             ActionButton("List", () => SwitchTasks(list: true), taskList ? "SelectedTab" : "NavButton")),
             ActionButton("Quick add", () => QuickAddTask(projectId), "NavButton")));
