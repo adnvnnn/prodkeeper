@@ -26,7 +26,7 @@ Install Git for repository operations and `sqlcmd` for SQL Server operations. Bu
 - Publish also accepts `{name}` and `{stamp}`. Deploy accepts `{name}`, `{strategy}`, `{environment}`, `{url}`, `{branch}`, `{commit}` and `{version}` when available. Rolling commands can use `{batch}` and `{batches}`. Canary commands can use `{step}` and `{percent}`.
 - Direct, rolling, and canary deployments with approval and optional CI checks
 - SQL Server connection tests, backups, restores, and updates
-- Per-environment feature flags and encrypted vault storage
+- Encrypted vault storage
 
 Blue-green deployment, automatic rollout and rollback, backup scheduling, the full task board, and DORA charts remain pending.
 

@@ -252,7 +252,6 @@ public partial class MainPage
                 Actions(ActionButton("Set path", ShowProjectEditor, "PrimaryButton"))),
             "git" => new GitPage(this, repo),
             "release" or "ci" => new GitHubPage(this, profile, project.Id, destination == "release"),
-            "flags" => new FeatureFlagsPage(this, profile, project.Id),
             "settings" => new ProjectOperationsPage(this, profile, project.Id, operationKind ?? "run", "project-settings"),
             "db" => new ProjectOperationsPage(this, profile, project.Id, operationKind ?? "dbupdate", "database", selectedConfig: selectedConfig),
             "publish" or "deploy" => new ProjectOperationsPage(this, profile, project.Id, destination, selectedConfig: selectedConfig),
