@@ -133,10 +133,28 @@ internal static class WorkspaceStyle
         return row;
     }
 
+    private static readonly BindableProperty TabSelectedProperty =
+        BindableProperty.CreateAttached("TabSelected", typeof(bool), typeof(WorkspaceStyle), false);
+
+    internal static void SetTabSelected(Button button, bool selected)
+    {
+        // Replacing the entire style repeatedly registers duplicate WinUI tap handlers.
+        // Keep the base style and toggle only the selected tab's visual setters.
+        if (!button.IsSet(TabSelectedProperty))
+        {
+            button.Style = Get("NavButton");
+            var trigger = new Trigger(typeof(Button)) { Property = TabSelectedProperty, Value = true };
+            foreach (var setter in Get("SelectedTab").Setters)
+                trigger.Setters.Add(new Setter { Property = setter.Property, Value = setter.Value });
+            button.Triggers.Add(trigger);
+        }
+        button.SetValue(TabSelectedProperty, selected);
+    }
+
     internal static void SelectTab(IEnumerable<Button> buttons, Button selected)
     {
         foreach (var button in buttons)
-            button.Style = Get(button == selected ? "SelectedTab" : "NavButton");
+            SetTabSelected(button, button == selected);
     }
 
     internal static FlexLayout Actions(params View[] controls)

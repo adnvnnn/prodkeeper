@@ -108,7 +108,7 @@ public partial class MainPage : ContentPage
         foreach (var link in SectionLinks.Children.OfType<Button>())
         {
             var selected = link.Text == active;
-            link.Style = WorkspaceStyle.Get(selected ? "SelectedTab" : "NavButton");
+            WorkspaceStyle.SetTabSelected(link, selected);
             SemanticProperties.SetDescription(link, selected ? $"{active}, current section" : link.Text);
         }
     }
