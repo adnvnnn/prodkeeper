@@ -121,6 +121,8 @@ public static class MauiProgram
         ViewHandler.ViewMapper.AppendToMapping("PickerCursor", AttachPickerCursor);
         ViewHandler.ViewMapper.AppendToMapping("FieldFeedback", FieldFeedback.Attach);
         var builder = MauiApp.CreateBuilder().UseMauiApp<App>();
+        builder.ConfigureMauiHandlers(handlers =>
+            handlers.AddHandler<Microsoft.Maui.Controls.Layout, WindowsLayoutHandler>());
         builder.Services.AddSingleton(_ => new EncryptedProfile(Path.Combine(FileSystem.AppDataDirectory, "profile.pkbak")));
         builder.Services.AddSingleton(provider =>
         {
