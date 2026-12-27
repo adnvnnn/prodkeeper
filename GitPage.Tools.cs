@@ -199,7 +199,7 @@ public sealed partial class GitPage
             });
         };
         Edit("Compare branches", Stack(Field(from, "Base branch"), Field(to, "Incoming branch"),
-            Caption("Shows incoming changes since the common ancestor. No files will change."), EditorFooter(submit)));
+            Caption("Incoming changes since the common ancestor. Read-only."), EditorFooter(submit)));
         return Task.CompletedTask;
     }
 

@@ -20,7 +20,7 @@ public sealed class ReportsPage : WorkspaceView
             .Select(item => new Choice(ProjectOperations.Text(item, "id"), ProjectOperations.Text(item, "name"))));
         if (choices.Count == 1)
         {
-            Content = WorkspaceStyle.Section("No projects yet", WorkspaceStyle.Caption("Add a project to report on tasks and operation history."));
+            Content = WorkspaceStyle.Section("No projects");
             return;
         }
         project.ItemsSource = choices;
@@ -106,7 +106,7 @@ public sealed class ReportsPage : WorkspaceView
             }
             var list = new VerticalStackLayout { Spacing = 12 };
             if (report.Completed.Count == 0)
-                list.Children.Add(WorkspaceStyle.Caption("No tasks completed in this period."));
+                list.Children.Add(WorkspaceStyle.Caption("No completed tasks."));
             else
                 foreach (var title in report.Completed)
                     list.Children.Add(new Label { Text = title });

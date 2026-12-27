@@ -19,7 +19,9 @@ Install Git for repository operations and `sqlcmd` for SQL Server operations. Bu
 
 - Projects, basic task editing, sprint start and close, and activity reports
 - Local Git operations, GitHub Actions, pull requests, and GitHub releases
-- Manual HTTP health checks, build and test commands, folder backups, and publishing
+- Manual HTTP health checks, build and test commands, and folder backups
+- Publish writes a folder or ZIP. Use `"{output}"` as the output directory argument in cmd or PowerShell. For ZIPs, ProdKeeper archives the temporary output folder.
+- Deploy can use an existing publish output, publish first, or run independently. The selected output path is passed to the command as `PUBLISH_OUT`.
 - Direct, rolling, and canary deployments with approval and optional CI checks
 - SQL Server connection tests, backups, restores, and updates
 - Per-environment feature flags and encrypted vault storage

@@ -17,7 +17,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         new("Deploy", "deploy", "deploys", ["command", "shell", "cwd", "envSpec", "dbId", "branch",
             "strategy", "envId", "noHealth", "preTest", "backupId", "publishId", "dbUpdateId", "ciGate",
             "parallel", "planCommand", "approval", "batches", "canarySteps", "canaryWait"]),
-        new("Publish", "publish", "ops", ["destDir", "zip", "versioned", "keep", "command", "shell", "cwd", "envSpec", "dbId"]),
+        new("Publish", "publish", "ops", ["shell", "command", "cwd", "destDir", "keep", "zip", "versioned"]),
         new("SQL Server connection test", "database-test", "databaseTest", ["dbId"]),
         new("SQL Server restore", "database-restore", "databaseRestore", ["dbId", "restoreFile"]),
         new("Database update", "dbupdate", "ops", ["backupId", "command", "shell", "cwd", "envSpec", "dbId"])
@@ -27,7 +27,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
     {
         ["name"] = "Name", ["url"] = "Site URL", ["checkUrl"] = "Health-check URL",
         ["method"] = "HTTP method", ["headers"] = "Request headers", ["expect"] = "Expected HTTP status",
-        ["keyword"] = "Required response text", ["command"] = "Command", ["shell"] = "Shell (cmd or powershell)",
+        ["keyword"] = "Required response text", ["command"] = "Command", ["shell"] = "Shell",
         ["cwd"] = "Working directory (defaults to repository)", ["envSpec"] = "Environment variables",
         ["dbId"] = "Database from Vault", ["type"] = "Backup type (folder, command, or database)",
         ["dbVariable"] = "Database environment variable",
@@ -35,7 +35,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         ["restoreFile"] = "Backup file (.bak)", ["backupId"] = "Pre-update backup", ["keep"] = "Copies to keep (0 keeps all)", ["branch"] = "Required Git branch",
         ["strategy"] = "Deployment strategy", ["envId"] = "Environment",
         ["noHealth"] = "Skip post-deploy health check", ["preTest"] = "Run configured tests",
-        ["publishId"] = "Publish configuration", ["dbUpdateId"] = "Database update",
+        ["publishId"] = "Deployment input (optional)", ["dbUpdateId"] = "Database update",
         ["parallel"] = "Run preparation steps in parallel", ["planCommand"] = "Dry-run command",
         ["ciGate"] = "GitHub Actions gate (off, warn, or block)", ["approval"] = "Approval (confirm or type)", ["batches"] = "Rolling batches",
         ["canarySteps"] = "Canary percentages", ["canaryWait"] = "Seconds between canary stages", ["zip"] = "ZIP archive", ["versioned"] = "Versioned output"
@@ -50,7 +50,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
     private readonly Operation[] availableOperations;
     private readonly Picker category = new() { Title = "Operation" };
     private readonly Picker items = new() { Title = "Saved configuration" };
-    private readonly FlexLayout form = new() { Wrap = FlexWrap.Wrap, AlignItems = FlexAlignItems.Start, JustifyContent = FlexJustify.SpaceBetween };
+    private readonly Layout form;
     private readonly Label output = new() { FontFamily = "Consolas" };
     private readonly VerticalStackLayout history = new() { Spacing = 8 };
     private readonly Label outcome = new() { FontFamily = "Consolas", IsVisible = false };
@@ -68,10 +68,11 @@ public sealed class ProjectOperationsPage : WorkspaceView
     {
         this.profile = profile;
         this.projectId = projectId;
+        form = operationKind == "publish" ? WorkspaceStyle.Stack()
+            : new FlexLayout { Wrap = FlexWrap.Wrap, AlignItems = FlexAlignItems.Start, JustifyContent = FlexJustify.SpaceBetween };
         availableOperations = Operations.Where(operation => group switch
         {
             "database" => operation.Kind is "database-test" or "database-restore" or "dbupdate" or "backup",
-            "delivery" => operation.Kind is "deploy" or "publish",
             "project-settings" => operation.Kind is "run" or "build" or "test" or "health",
             _ => operation.Kind == operationKind
         }).ToArray();
@@ -122,7 +123,6 @@ public sealed class ProjectOperationsPage : WorkspaceView
         var heading = group switch
         {
             "database" => "Database operations",
-            "delivery" => "Deploy and publish",
             "project-settings" => "Operations",
             _ => availableOperations[0].Label
         };
@@ -141,7 +141,9 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 var previous = items.SelectedItem;
                 if (create) items.SelectedIndex = -1;
                 RefreshForm();
-                Edit($"{(create ? "New" : "Edit")} configuration · {Current.Label}", editor, () => items.SelectedItem = previous);
+                var action = create ? "New" : "Edit";
+                var title = Current.Kind == "publish" ? $"{action} publish configuration" : $"{action} configuration · {Current.Label}";
+                Edit(title, editor, () => items.SelectedItem = previous);
             }
             add.Clicked += (_, _) => Configure(true);
             bool IsProjectCommand() => group == "project-settings" && category.SelectedIndex >= 0
@@ -154,7 +156,8 @@ public sealed class ProjectOperationsPage : WorkspaceView
                     await RunOperationAsync();
             };
             var edit = CommandButton("Configure", () => Configure(false));
-            var recent = CommandButton("Recent operations", () => { RefreshHistory(); Edit("Recent project operations", history); });
+            var separate = operationKind is "publish" or "deploy";
+            var recent = CommandButton("Recent operations", () => { RefreshHistory(); Edit(separate ? $"{heading} history" : "Recent project operations", history); });
             var result = WorkspaceStyle.Stack(WorkspaceStyle.Output(output), outcome);
             var tabs = availableOperations.Select((operation, index) =>
             {
@@ -162,7 +165,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 tab.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: category));
                 return tab;
             }).ToArray();
-            var hint = WorkspaceStyle.Caption("", 13);
+            var hint = WorkspaceStyle.Caption("No saved configurations.", 13);
             var selector = WorkspaceStyle.Field(items);
             void UpdateSelection()
             {
@@ -171,7 +174,6 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 var empty = IsCollection && items.ItemsSource.Count == 0;
                 items.IsVisible = IsCollection && !empty;
                 hint.IsVisible = empty;
-                hint.Text = $"No saved configurations for {Current.Label}. Create one to get started.";
                 edit.IsVisible = run.IsVisible = !IsCollection || selected;
                 remove.IsVisible = IsCollection && selected;
                 outcome.IsVisible = false;
@@ -198,9 +200,11 @@ public sealed class ProjectOperationsPage : WorkspaceView
             var navigation = WorkspaceStyle.Tabs(tabs);
             var divider = WorkspaceStyle.Divider();
             divider.IsVisible = navigation.IsVisible;
+            var guidance = WorkspaceStyle.Caption("PUBLISH_OUT points to the selected file or folder.", 13);
+            guidance.IsVisible = operationKind == "deploy";
             Content = WorkspaceStyle.Stack(
                 WorkspaceStyle.Toolbar(new Label { Text = heading, FontAttributes = FontAttributes.Bold }, recent),
-                WorkspaceStyle.Section("", navigation, divider, selector, hint,
+                WorkspaceStyle.Section("", navigation, divider, guidance, selector, hint,
                     WorkspaceStyle.Actions(run, stop, edit, add, remove)),
                 result);
         }
@@ -248,7 +252,8 @@ public sealed class ProjectOperationsPage : WorkspaceView
 
     private void RefreshForm()
     {
-        var project = Project(profile.ReadProjects());
+        var data = profile.ReadProjects();
+        var project = Project(data);
         var settings = Selection(project) ?? new JsonObject();
         form.Children.Clear();
         controls.Clear();
@@ -261,20 +266,44 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 "envSpec" => new Editor { Text = value, Placeholder = "NAME=value or NAME=@VaultLabel, one per line", AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 65 },
                 _ when ToggleFields.Contains(field) => new Switch { IsToggled = settings[field]?.GetValue<bool>() == true },
                 "strategy" => StrategyPicker(value),
-                "dbId" or "envId" or "backupId" or "publishId" or "dbUpdateId" => ReferencePicker(project, field, value),
+                "shell" => new Picker
+                {
+                    ItemsSource = new List<Choice> { new("cmd", "Command Prompt"), new("powershell", "PowerShell") },
+                    SelectedIndex = value == "powershell" ? 1 : 0
+                },
+                "publishId" => DeploymentInput(data, project, settings),
+                "dbId" or "envId" or "backupId" or "dbUpdateId" => ReferencePicker(project, field, value),
                 "command" or "planCommand" or "headers" => new Editor { Text = value, AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 65 },
                 _ => new Entry { Text = value }
             };
             var group = WorkspaceStyle.Field(
                 field is "source" or "destDir" or "cwd" ? FolderInput((Entry)input) : input, Labels[field]);
             groups.Add(field, group);
+            controls.Add(field, input);
+            if (Current.Kind == "publish")
+                continue;
             group.Margin = new Thickness(0, 0, 0, 12);
             group.MinimumWidthRequest = 205;
             FlexLayout.SetBasis(group, new FlexBasis(input is Editor ? 1f : .49f, true));
             form.Children.Add(group);
-            controls.Add(field, input);
             if (field == "dbId" && Current.Fields.Contains("envSpec"))
                 AddDatabaseVariable(settings, (Picker)input);
+        }
+        if (Current.Kind == "publish")
+        {
+            form.Children.Add(WorkspaceStyle.AdaptiveGrid([groups["name"], groups["shell"]], 205));
+            form.Children.Add(groups["command"]);
+            form.Children.Add(groups["cwd"]);
+            form.Children.Add(groups["destDir"]);
+            var outputOptions = new Grid
+            {
+                ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)],
+                ColumnSpacing = 12
+            };
+            outputOptions.Add(groups["keep"]);
+            outputOptions.Add(groups["zip"], 1);
+            outputOptions.Add(groups["versioned"], 2);
+            form.Children.Add(outputOptions);
         }
         if (controls.GetValueOrDefault("strategy") is Picker strategy)
         {
@@ -309,7 +338,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)),
             ColumnSpacing = 8
         };
-        var browse = new Button { Text = "Browse..." };
+        var browse = new Button { Text = "Browse…", Style = WorkspaceStyle.Get("NavButton") };
         browse.Clicked += async (_, _) =>
         {
             try
@@ -368,6 +397,30 @@ public sealed class ProjectOperationsPage : WorkspaceView
         Update();
     }
 
+    private Picker DeploymentInput(JsonObject data, JsonObject project, JsonObject settings)
+    {
+        var path = ProjectOperations.Text(settings, "artifactPath");
+        var selected = path.Length > 0 ? "file:" + path : ProjectOperations.Text(settings, "publishId");
+        var choices = new List<Choice> { new("", "None · Run deploy command only") };
+        var paths = (data["history"] as JsonArray ?? []).OfType<JsonObject>()
+            .Where(row => ProjectOperations.Text(row, "projectId") == projectId &&
+                ProjectOperations.Text(row, "kind") == "publish" && ProjectOperations.Text(row, "status") == "ok")
+            .Select(row => ProjectOperations.Text(row, "file")).Append(path)
+            .Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (var outputPath in paths)
+            choices.Add(new("file:" + outputPath, $"Use existing · {outputPath}"));
+        foreach (var spec in (project["ops"] as JsonArray ?? []).OfType<JsonObject>()
+            .Where(item => ProjectOperations.Text(item, "type") == "publish" && ProjectOperations.Text(item, "id").Length > 0))
+            choices.Add(new(ProjectOperations.Text(spec, "id"), "Publish first · " + ProjectOperations.Text(spec, "name")));
+        var current = choices.Find(c => c.Id == selected);
+        if (current == null)
+        {
+            current = new Choice(selected, "Unavailable configuration");
+            choices.Add(current);
+        }
+        return new Picker { ItemsSource = choices, SelectedItem = current };
+    }
+
     private Picker ReferencePicker(JsonObject project, string field, string selected)
     {
         var document = field == "dbId" ? profile.ReadVault() : project;
@@ -384,7 +437,6 @@ public sealed class ProjectOperationsPage : WorkspaceView
             var type = ProjectOperations.Text(item, "type");
             var owner = ProjectOperations.Text(item, "projectId");
             if (field == "dbId" && (ProjectOperations.Text(item, "kind") != "db" || (owner.Length != 0 && owner != projectId)) ||
-                field == "publishId" && type != "publish" ||
                 field == "dbUpdateId" && type != "db")
                 continue;
             choices.Add(new Choice(id, ProjectOperations.Text(item, field == "dbId" ? "label" : "name", id)));
@@ -436,7 +488,13 @@ public sealed class ProjectOperationsPage : WorkspaceView
                     Picker picker => (picker.SelectedItem as Choice)?.Id,
                     _ => ((Entry)input).Text
                 };
-                if (field == "keep")
+                if (field == "publishId")
+                {
+                    var existing = text?.StartsWith("file:", StringComparison.Ordinal) == true;
+                    settings["artifactPath"] = existing ? text![5..] : "";
+                    settings[field] = existing ? "" : text ?? "";
+                }
+                else if (field == "keep")
                 {
                     if (!string.IsNullOrWhiteSpace(text) && (!int.TryParse(text, out var keep) || keep < 0))
                     {
@@ -671,6 +729,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         var data = profile.ReadProjects();
         var entries = (data["history"] as JsonArray ?? []).OfType<JsonObject>()
             .Where(item => ProjectOperations.Text(item, "projectId") == projectId)
+            .Where(item => Current.Kind is not ("publish" or "deploy") || ProjectOperations.Text(item, "kind") == Current.Kind)
             .Take(15);
         history.Children.Clear();
         foreach (var item in entries)

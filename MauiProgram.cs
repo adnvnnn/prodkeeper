@@ -55,12 +55,14 @@ public static class MauiProgram
         }
     }
 
+    private static readonly Microsoft.UI.Xaml.Input.PointerEventHandler OptionMoved = OnOptionMoved;
+
     private static void AttachPickerCursor(IElementHandler handler, IElement element)
     {
         if (element is not Picker || handler.PlatformView is not Microsoft.UI.Xaml.Controls.ComboBox picker)
             return;
 
-        // The popup has its own visual tree. Its panel also covers recycled options.
+        // The popup has its own visual tree. Rows can be realized after it opens.
         picker.DropDownOpened += static (sender, _) =>
         {
             if (sender is not Microsoft.UI.Xaml.Controls.ComboBox dropdown) return;
@@ -68,14 +70,11 @@ public static class MauiProgram
             {
                 if (!dropdown.IsDropDownOpen || dropdown.ItemsPanelRoot is not { } panel)
                     return;
-                CursorProperty?.SetValue(panel, Hand.Value);
+                panel.RemoveHandler(NativeElement.PointerMovedEvent, OptionMoved);
+                panel.AddHandler(NativeElement.PointerMovedEvent, OptionMoved, true);
                 foreach (var child in panel.Children)
-                    if (child is Microsoft.UI.Xaml.Controls.ComboBoxItem item)
-                    {
-                        item.PointerEntered -= OnOptionEntered;
-                        item.PointerEntered += OnOptionEntered;
-                        SetCursor(item, item.IsEnabled);
-                    }
+                    if (child is Native.ComboBoxItem item)
+                        RefreshOption(item);
             }
 
             UpdateOptions();
@@ -83,10 +82,36 @@ public static class MauiProgram
         };
     }
 
-    private static void OnOptionEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+    private static void OnOptionMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
     {
-        if (sender is Native.ComboBoxItem item)
-            SetCursor(item, item.IsEnabled);
+        for (var node = args.OriginalSource as Microsoft.UI.Xaml.DependencyObject;
+             node != null && !ReferenceEquals(node, sender); node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is not Native.ComboBoxItem item) continue;
+            if (item.IsEnabled && args.OriginalSource is NativeElement source &&
+                !ReferenceEquals(CursorProperty?.GetValue(source), Hand.Value))
+                RefreshOption(item);
+            break;
+        }
+    }
+
+    private static void RefreshOption(Native.ComboBoxItem item)
+    {
+        item.IsEnabledChanged -= OnOptionEnabledChanged;
+        item.IsEnabledChanged += OnOptionEnabledChanged;
+        item.Loaded -= OnOptionLoaded;
+        item.Loaded += OnOptionLoaded;
+        SetCursor(item, item.IsEnabled);
+    }
+
+    private static void OnOptionLoaded(object sender, Microsoft.UI.Xaml.RoutedEventArgs args)
+    {
+        if (sender is Native.ComboBoxItem item) SetCursor(item, item.IsEnabled);
+    }
+
+    private static void OnOptionEnabledChanged(object sender, Microsoft.UI.Xaml.DependencyPropertyChangedEventArgs args)
+    {
+        if (sender is Native.ComboBoxItem item) SetCursor(item, item.IsEnabled);
     }
 
     public static MauiApp CreateMauiApp()

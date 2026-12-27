@@ -117,7 +117,7 @@ public partial class MainPage
                 ActionButton("Change master password", ShowPasswordSettings),
                 ActionButton("Save backup", () => OnExport(null, EventArgs.Empty)),
                 ActionButton("Import previous profile", () => OnRestorePrevious(null, EventArgs.Empty))),
-            Caption("Projects, activity and secrets are encrypted on disk. Backups include all data and secrets."),
+            Caption("Data is encrypted on disk. Backups include all data and secrets."),
             Caption("Data folder: " + FileSystem.AppDataDirectory));
     }
 
@@ -205,7 +205,7 @@ public partial class MainPage
                 rows.Children.Add(detail);
             }
             if (matches.Length == 0)
-                rows.Children.Add(Caption(selectedKind.Id.Length > 0 || selectedProject.Id.Length > 0 ? "No operations match these filters." : "No operations recorded yet."));
+                rows.Children.Add(Caption(selectedKind.Id.Length > 0 || selectedProject.Id.Length > 0 ? "No matching operations." : "No operations recorded."));
         }
 
         void FilterChanged(object? sender, EventArgs args)
@@ -264,7 +264,7 @@ public partial class MainPage
             pending.Enqueue(() => AddEntry(id, label, caption, hasSecret));
         }
         if (pending.Count == 0)
-            rows.Children.Add(Caption("No vault entries yet. Select New item to add one."));
+            rows.Children.Add(Caption("No vault entries."));
         var panel = Panel(rows, new Thickness(16));
         VaultRows.Children.Add(panel);
         RenderRows(pending, () => panel.Parent == VaultRows);

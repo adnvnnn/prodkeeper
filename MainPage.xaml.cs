@@ -62,7 +62,7 @@ public partial class MainPage : ContentPage
         LoginTitle.Text = setup ? "Create master password" : "ProdKeeper";
         LoginHint.IsVisible = setup || previousFound;
         LoginHint.Text = setup ? "Use at least 8 characters. Keep this password safe."
-            : "Enter your previous master password to import your profile.";
+            : "Use your previous master password to import.";
         OpenButton.Text = previousFound ? "Unlock and import" : setup ? "Create password and sign in" : "Unlock";
         ConfirmPasswordRow.IsVisible = setup;
         ProfileImportActions.IsVisible = !exists;
@@ -83,7 +83,6 @@ public partial class MainPage : ContentPage
         {
             StopHealthTimer();
             currentAlerts = [];
-            dismissedAlerts = [];
             UpdateAlertsButton();
         }
     }

@@ -12,7 +12,6 @@ public partial class MainPage
     private bool healthChecking;
     private bool alertsInitialized;
     private IReadOnlyList<AlertItem> currentAlerts = [];
-    private IReadOnlyList<AlertItem> dismissedAlerts = [];
     private readonly HashSet<string> seenAlerts = [];
     private CancellationTokenSource? toastToken;
 
@@ -61,16 +60,10 @@ public partial class MainPage
         try
         {
             var document = profile.ReadProjects();
-            var built = AlertCenter.Build(document, profile.ReadVault());
-            var dismissed = ReadDismissedAlerts(document);
-            var present = built.Select(AlertKey).ToHashSet();
-            if (dismissed.RemoveWhere(key => !present.Contains(key)) > 0)
-                SaveDismissedAlerts(document, dismissed);
-            dismissedAlerts = built.Where(alert => dismissed.Contains(AlertKey(alert))).ToArray();
-            var alerts = built.Where(alert => !dismissed.Contains(AlertKey(alert))).ToArray();
+            var alerts = AlertCenter.Build(document, profile.ReadVault());
             currentAlerts = alerts;
             var critical = alerts.Where(alert => alert.Severity == "bad").ToArray();
-            tray?.SetStatus(critical.Length, alerts.Length - critical.Length);
+            tray?.SetStatus(critical.Length, alerts.Count - critical.Length);
             UpdateAlertsButton();
 
             var keys = critical.Select(AlertKey).ToHashSet();
@@ -110,51 +103,6 @@ public partial class MainPage
 
     private static string AlertKey(AlertItem alert) => $"{alert.ProjectId}|{alert.Text}";
 
-    private static HashSet<string> ReadDismissedAlerts(JsonObject document) =>
-        ((document["settings"]?["dismissedAlerts"] as JsonArray ?? []).OfType<JsonValue>()
-            .Select(value => (string?)value)
-            .Where(value => value is not null)
-            .Select(value => value!)).ToHashSet();
-
-    private void SaveDismissedAlerts(JsonObject document, HashSet<string> keys)
-    {
-        var settings = (JsonObject)(document["settings"] ??= new JsonObject());
-        settings["dismissedAlerts"] = new JsonArray(keys.Select(key => (JsonNode)JsonValue.Create(key)!).ToArray());
-        profile.SaveProjects(document);
-    }
-
-    private void DismissAlert(AlertItem alert)
-    {
-        if (!profile.IsUnlocked)
-            return;
-        try
-        {
-            var document = profile.ReadProjects();
-            var keys = ReadDismissedAlerts(document);
-            keys.Add(AlertKey(alert));
-            SaveDismissedAlerts(document, keys);
-            SyncAlerts();
-            RefreshAlertMenu();
-        }
-        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
-    }
-
-    private void RestoreAlert(AlertItem alert)
-    {
-        if (!profile.IsUnlocked)
-            return;
-        try
-        {
-            var document = profile.ReadProjects();
-            var keys = ReadDismissedAlerts(document);
-            keys.Remove(AlertKey(alert));
-            SaveDismissedAlerts(document, keys);
-            SyncAlerts();
-            RefreshAlertMenu();
-        }
-        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
-    }
-
     private void UpdateAlertsButton()
     {
         var count = currentAlerts.Count;
@@ -185,47 +133,23 @@ public partial class MainPage
             return;
         }
         SyncAlerts(force: true);
-        if (currentAlerts.Count == 0 && dismissedAlerts.Count == 0)
+        if (currentAlerts.Count == 0)
             return;
-        RefreshAlertMenu(sync: false);
+        AlertMenuBody.Children.Clear();
+        foreach (var alert in currentAlerts)
+            AlertMenuBody.Children.Add(AlertRow(alert));
+        AlertMenuLayer.IsVisible = true;
     }
 
     private void OnAlertMenuDismiss(object? sender, TappedEventArgs e) => CloseAlertMenu();
 
     private void CloseAlertMenu() => AlertMenuLayer.IsVisible = false;
 
-    private void RefreshAlertMenu(bool sync = true)
-    {
-        if (!profile.IsUnlocked)
-            return;
-        if (sync)
-            SyncAlerts(force: true);
-        AlertMenuBody.Children.Clear();
-        foreach (var alert in currentAlerts)
-            AlertMenuBody.Children.Add(AlertRow(alert, dismissed: false));
-        if (dismissedAlerts.Count > 0)
-        {
-            if (AlertMenuBody.Children.Count > 0)
-                AlertMenuBody.Children.Add(Divider());
-            var heading = Caption("Dismissed");
-            heading.FontAttributes = FontAttributes.Bold;
-            AlertMenuBody.Children.Add(heading);
-            foreach (var alert in dismissedAlerts)
-                AlertMenuBody.Children.Add(AlertRow(alert, dismissed: true));
-        }
-        if (AlertMenuBody.Children.Count == 0)
-        {
-            CloseAlertMenu();
-            return;
-        }
-        AlertMenuLayer.IsVisible = true;
-    }
-
-    private View AlertRow(AlertItem item, bool dismissed)
+    private View AlertRow(AlertItem item)
     {
         var row = new Grid
         {
-            ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
+            ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)],
             ColumnSpacing = 10, Padding = new Thickness(4, 8)
         };
         var dot = new BoxView
@@ -235,8 +159,6 @@ public partial class MainPage
         };
         var severity = item.Severity == "bad" ? "bad" : "warn";
         ApplyStatusColor(dot, BoxView.ColorProperty, severity);
-        if (dismissed)
-            dot.Opacity = 0.35;
         row.Add(dot);
         var text = new Label
         {
@@ -244,14 +166,7 @@ public partial class MainPage
             LineBreakMode = LineBreakMode.WordWrap, VerticalOptions = LayoutOptions.Center
         };
         ApplyStatusColor(text, Label.TextColorProperty, severity);
-        if (dismissed)
-            text.Opacity = 0.65;
         row.Add(text, 1);
-        var action = dismissed
-            ? ActionButton("Restore", () => RestoreAlert(item), "NavButton")
-            : ActionButton("Dismiss", () => DismissAlert(item), "NavButton");
-        ToolTipProperties.SetText(action, dismissed ? "Show this alert again" : "Move this alert to Dismissed");
-        row.Add(action, 2);
         var tap = new TapGestureRecognizer();
         tap.Tapped += (_, _) => OpenAlert(item);
         row.GestureRecognizers.Add(tap);
@@ -268,7 +183,7 @@ public partial class MainPage
             taskList = false;
             var visit = alert.Target == "db" && alert.RefId.Length > 0
                 ? new Visit("Project", choice.Id, "db", "dbupdate", alert.RefId)
-                : new Visit("Project", choice.Id, alert.Target);
+                : new Visit("Project", choice.Id, alert.Target, Config: alert.Target == "publish" ? alert.RefId : null);
             ShowSection("Project", visit);
             return;
         }

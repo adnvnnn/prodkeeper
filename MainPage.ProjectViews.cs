@@ -42,7 +42,7 @@ public partial class MainPage
         {
             var create = ActionButton("Add first project", () => OnNewProject(null, EventArgs.Empty), "PrimaryButton");
             create.HorizontalOptions = LayoutOptions.Start;
-            ProjectCards.Children.Add(Section("No projects yet", Caption("Create a project to organize tasks, environments and operations."), create));
+            ProjectCards.Children.Add(Section("No projects", create));
             ProjectsActions.IsVisible = false;
             return;
         }
@@ -248,14 +248,14 @@ public partial class MainPage
             "overview" => ProjectDashboard(project.Id, data),
             "tasks" or "vault" => null,
             "sprints" => new SprintsPage(this, profile, project.Id),
-            "git" when repo.Length == 0 => Section("The git repository path is not set for this project",
+            "git" when repo.Length == 0 => Section("No Git repository path",
                 Actions(ActionButton("Set path", ShowProjectEditor, "PrimaryButton"))),
             "git" => new GitPage(this, repo),
             "release" or "ci" => new GitHubPage(this, profile, project.Id, destination == "release"),
             "flags" => new FeatureFlagsPage(this, profile, project.Id),
             "settings" => new ProjectOperationsPage(this, profile, project.Id, operationKind ?? "run", "project-settings"),
             "db" => new ProjectOperationsPage(this, profile, project.Id, operationKind ?? "dbupdate", "database", selectedConfig: selectedConfig),
-            "deploy" => new ProjectOperationsPage(this, profile, project.Id, "deploy", "delivery"),
+            "publish" or "deploy" => new ProjectOperationsPage(this, profile, project.Id, destination, selectedConfig: selectedConfig),
             "status" when selectedProject is not null => LiveStatus(selectedProject),
             _ => new ProjectOperationsPage(this, profile, project.Id, destination)
         });

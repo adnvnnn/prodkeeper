@@ -12,7 +12,7 @@ public partial class MainPage
         var environments = Records(project, "envs")
             .Where(item => Field(item, "url").Length != 0 || Field(item, "checkUrl").Length != 0).ToArray();
         if (environments.Length == 0)
-            return Section("No monitoring URL defined", Caption("Configure website URLs and health checks in Operations."),
+            return Section("No monitoring URL",
                 Actions(ActionButton("Open Operations", () => ShowProjectTab("settings", "health"), "PrimaryButton")));
 
         var data = project.Root;
@@ -85,8 +85,7 @@ public partial class MainPage
         }).ToArray();
         var totals = Actions(ResultLabel("ok", $"{healthy} healthy"), ResultLabel("fail", $"{failed} failed"),
             ResultLabel("cancel", $"{cards.Length - healthy - failed} unchecked"));
-        return Stack(Toolbar(totals, ActionButton("Configure checks", () => ShowProjectTab("settings", "health"))),
-            AdaptiveGrid(cards, 550));
+        return Stack(totals, AdaptiveGrid(cards, 550));
     }
 
     private async Task CheckWebsite(string projectId, JsonObject endpoint, bool recordHistory = true)

@@ -118,9 +118,7 @@ public sealed class GitHubPage : WorkspaceView
             new VerticalStackLayout { Spacing = 4, Children = { repositoryName, access } }, configure));
         if (releases)
         {
-            content.Add(WorkspaceStyle.Section("Publish GitHub release",
-                WorkspaceStyle.Caption("Prepare a release or prerelease from an existing Git tag. You can review the repository and tag before publishing."),
-                WorkspaceStyle.Divider(), WorkspaceStyle.Actions(primary)));
+            content.Add(WorkspaceStyle.Section("GitHub release from tag", WorkspaceStyle.Actions(primary)));
         }
         else
         {

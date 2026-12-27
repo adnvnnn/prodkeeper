@@ -484,8 +484,8 @@ public sealed partial class GitPage : WorkspaceView
             commands["Resolve conflicts"].IsVisible = files.Length > 0;
             finish.IsVisible = files.Length == 0;
             mergeHint.Text = files.Length == 0
-                ? "No conflicts left. Review staged changes in Status before continuing."
-                : $"{files.Length} unresolved. Choose which lines to keep or edit the file externally.";
+                ? "Conflicts resolved. Review staged changes in Status."
+                : $"{files.Length} unresolved. Choose lines or edit externally.";
         }
         catch (Exception error)
         {
@@ -538,8 +538,8 @@ public sealed partial class GitPage : WorkspaceView
         };
         var merge = command == "Merge branch";
         string MergeHint(string? source) => source is null
-            ? $"Your current branch “{destination}” will receive the changes."
-            : $"Merge changes from {source} into “{destination}”. The source branch stays unchanged.";
+            ? $"Merge into “{destination}”."
+            : $"Merge {source} into “{destination}”. Source unchanged.";
         var selected = await ((MainPage)Host).PromptFieldAsync(
             merge ? $"Merge into {destination}" : command, label, merge ? "Review merge" : "Continue",
             value => value.Length == 0 ? "Select a branch." : null, choices.Keys.ToArray(), merge ? MergeHint : null);

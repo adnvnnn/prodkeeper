@@ -227,13 +227,14 @@ public sealed class ProjectOperations
                 throw new InvalidOperationException("The publish directory must differ from the working directory.");
             Directory.CreateDirectory(staging);
             environment["PUBLISH_DIR"] = staging;
+            command = ExpandPublishOutput(command, shell);
             environment["PUBLISH_STAMP"] = stamp;
             environment["PUBLISH_NAME"] = name;
             var result = await RunCommandAsync(command, shell, cwd, environment, output, token);
             if (result != 0)
                 return new(result);
             if (!Files(staging).Any())
-                throw new IOException("The publish directory contains no files. The command must write to PUBLISH_DIR.");
+                throw new IOException("The publish directory is empty. Write the command output to \"{output}\".");
             var artifact = zip ? Path.Combine(destination, versionName + ".zip") : staging;
             if (zip)
                 await ZipAsync(staging, artifact, [], overwrite: !versioned, token);
@@ -269,6 +270,11 @@ public sealed class ProjectOperations
         var endpoint = Find("envs", configuredEnvironment);
         var backup = Find("backups", Text(settings, "backupId"));
         var publish = Find("ops", Text(settings, "publishId"), "publish");
+        var existing = Text(settings, "artifactPath");
+        if (existing.Length > 0 && publish != null)
+            throw new InvalidOperationException("Choose an existing output or a publish configuration, not both.");
+        if (existing.Length > 0 && !File.Exists(existing) && !Directory.Exists(existing))
+            throw new InvalidOperationException($"Published output is no longer available: {existing}");
         var update = Find("ops", Text(settings, "dbUpdateId"), "db");
         var test = Flag(settings, "preTest") ? project["test"] as JsonObject : null;
         if (Flag(settings, "preTest") && (test is null || Text(test, "command").Length == 0))
@@ -361,7 +367,7 @@ public sealed class ProjectOperations
         var failed = results.FirstOrDefault(result => result.ExitCode != 0);
         if (failed is not null)
             return failed;
-        var artifact = publish is null ? null : results[^1].Artifact;
+        var artifact = publish is not null ? results[^1].Artifact : existing.Length > 0 ? existing : null;
         if (artifact is not null)
             environment["PUBLISH_OUT"] = artifact;
 
@@ -389,7 +395,8 @@ public sealed class ProjectOperations
 
         token.ThrowIfCancellationRequested();
         var target = endpoint is null ? Text(settings, "name") : Text(endpoint, "name", Text(endpoint, "url"));
-        if (!await approve(target, $"Deploy to {target}?\n{planOutput}", Text(settings, "approval") == "type"))
+        var input = artifact is null ? "" : $"\nOutput: {artifact}";
+        if (!await approve(target, $"Deploy to {target}?{input}\n{planOutput}", Text(settings, "approval") == "type"))
             throw new OperationCanceledException("Deployment approval was declined.");
         token.ThrowIfCancellationRequested();
 
@@ -447,6 +454,15 @@ public sealed class ProjectOperations
 
     private static int Number(JsonObject item, string field, int fallback, int minimum, int maximum) =>
         int.TryParse(Text(item, field), out var number) ? Math.Clamp(number, minimum, maximum) : fallback;
+
+    // Let the shell expand the path as data so special characters cannot become commands.
+    private static string ExpandPublishOutput(string command, string shell)
+    {
+        var powershell = shell == "powershell";
+        var reference = powershell ? "${env:PUBLISH_DIR}" : "%PUBLISH_DIR%";
+        var pattern = powershell ? @"""\{output\}""|'\{output\}'|\{output\}" : @"""\{output\}""|\{output\}";
+        return Regex.Replace(command, pattern, _ => $"\"{reference}\"");
+    }
 
     private static async Task<int> RunCommandAsync(string command, string shell, string cwd,
         Dictionary<string, string> environment, Action<string> output, CancellationToken token)

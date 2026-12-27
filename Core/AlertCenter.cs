@@ -74,7 +74,7 @@ public static class AlertCenter
                 if (run is not null && ProjectOperations.Text(run, "status") == "fail")
                     alerts.Add(new(projectId, projectName, "bad",
                         $"The last {(isDatabase ? "database update" : "publish")} \"{ProjectOperations.Text(op, "name")}\" failed",
-                        isDatabase ? "db" : "deploy", isDatabase ? ProjectOperations.Text(op, "id") : ""));
+                        isDatabase ? "db" : "publish", ProjectOperations.Text(op, "id")));
             }
             foreach (var backup in Items(project, "backups"))
             {
