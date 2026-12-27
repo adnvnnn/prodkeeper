@@ -77,6 +77,10 @@ internal static class FieldFeedback
             {
                 ApplyPickerStyle();
                 RemoveSplitAnimation(combo);
+                // Keep the popup on the same XAML input surface so option cursors take effect.
+                if (VisualTreeHelper.GetChildrenCount(combo) > 0 && VisualTreeHelper.GetChild(combo, 0) is NativeElement root &&
+                    root.FindName("Popup") is Xaml.Controls.Primitives.Popup popup)
+                    popup.ShouldConstrainToRootBounds = true;
             };
             combo.DropDownOpened += (_, _) =>
             {
