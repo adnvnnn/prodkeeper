@@ -21,7 +21,9 @@ Install Git for repository operations and `sqlcmd` for SQL Server operations. Bu
 - Local Git operations, GitHub Actions, pull requests, and GitHub releases
 - Manual HTTP health checks, build and test commands, and folder backups
 - Publish writes a folder or ZIP. Use `"{output}"` as the output directory argument in cmd or PowerShell. For ZIPs, ProdKeeper archives the temporary output folder.
-- Deploy can use an existing publish output, publish first, or run independently. The selected output path is passed to the command as `PUBLISH_OUT`.
+- Deploy can use an existing file or folder, publish first, or run independently. Use `"{output}"` in the dry run or deploy command for the selected file, folder or ZIP.
+- Use placeholders as separate arguments. ProdKeeper inserts quoted values directly. Replace old `PUBLISH_DIR` and `PUBLISH_OUT` references with `{output}`. Custom environment variables no longer apply to Publish or Deploy.
+- Publish also accepts `{name}` and `{stamp}`. Deploy accepts `{name}`, `{strategy}`, `{environment}`, `{url}`, `{branch}`, `{commit}` and `{version}` when available. Rolling commands can use `{batch}` and `{batches}`. Canary commands can use `{step}` and `{percent}`.
 - Direct, rolling, and canary deployments with approval and optional CI checks
 - SQL Server connection tests, backups, restores, and updates
 - Per-environment feature flags and encrypted vault storage

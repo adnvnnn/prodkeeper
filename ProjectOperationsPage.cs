@@ -14,10 +14,11 @@ public sealed class ProjectOperationsPage : WorkspaceView
         new("Build", "build", "build", ["command", "shell", "cwd", "envSpec", "dbId"]),
         new("Test", "test", "test", ["command", "shell", "cwd", "envSpec", "dbId"]),
         new("Backup", "backup", "backups", ["type", "source", "destDir", "exclude", "keep", "command", "shell", "cwd", "envSpec", "dbId"]),
-        new("Deploy", "deploy", "deploys", ["command", "shell", "cwd", "envSpec", "dbId", "branch",
-            "strategy", "envId", "noHealth", "preTest", "backupId", "publishId", "dbUpdateId", "ciGate",
+        new("Deploy", "deploy", "deploys", ["deliveryMode", "publishId", "targetDir", "server", "port", "username", "passwordId", "remoteDir",
+            "command", "shell", "cwd", "dbId", "branch",
+            "strategy", "envId", "noHealth", "preTest", "backupId", "dbUpdateId", "ciGate",
             "parallel", "planCommand", "approval", "batches", "canarySteps", "canaryWait"]),
-        new("Publish", "publish", "ops", ["shell", "command", "cwd", "destDir", "keep", "zip", "versioned"]),
+        new("Publish", "publish", "ops", ["deliveryMode", "shell", "command", "cwd", "projectFile", "buildFolder", "destDir", "keep", "zip", "versioned"]),
         new("SQL Server connection test", "database-test", "databaseTest", ["dbId"]),
         new("SQL Server restore", "database-restore", "databaseRestore", ["dbId", "restoreFile"]),
         new("Database update", "dbupdate", "ops", ["backupId", "command", "shell", "cwd", "envSpec", "dbId"])
@@ -25,6 +26,9 @@ public sealed class ProjectOperationsPage : WorkspaceView
 
     private static readonly Dictionary<string, string> Labels = new()
     {
+        ["deliveryMode"] = "Method", ["projectFile"] = "Project file (optional)", ["buildFolder"] = "Build output folder",
+        ["targetDir"] = "Destination folder", ["server"] = "Server", ["port"] = "Port", ["username"] = "Username",
+        ["passwordId"] = "Password from Vault", ["remoteDir"] = "Remote folder",
         ["name"] = "Name", ["url"] = "Site URL", ["checkUrl"] = "Health-check URL",
         ["method"] = "HTTP method", ["headers"] = "Request headers", ["expect"] = "Expected HTTP status",
         ["keyword"] = "Required response text", ["command"] = "Command", ["shell"] = "Shell",
@@ -35,7 +39,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         ["restoreFile"] = "Backup file (.bak)", ["backupId"] = "Pre-update backup", ["keep"] = "Copies to keep (0 keeps all)", ["branch"] = "Required Git branch",
         ["strategy"] = "Deployment strategy", ["envId"] = "Environment",
         ["noHealth"] = "Skip post-deploy health check", ["preTest"] = "Run configured tests",
-        ["publishId"] = "Deployment input (optional)", ["dbUpdateId"] = "Database update",
+        ["publishId"] = "Deployment input", ["dbUpdateId"] = "Database update",
         ["parallel"] = "Run preparation steps in parallel", ["planCommand"] = "Dry-run command",
         ["ciGate"] = "GitHub Actions gate (off, warn, or block)", ["approval"] = "Approval (confirm or type)", ["batches"] = "Rolling batches",
         ["canarySteps"] = "Canary percentages", ["canaryWait"] = "Seconds between canary stages", ["zip"] = "ZIP archive", ["versioned"] = "Versioned output"
@@ -142,7 +146,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 if (create) items.SelectedIndex = -1;
                 RefreshForm();
                 var action = create ? "New" : "Edit";
-                var title = Current.Kind == "publish" ? $"{action} publish configuration" : $"{action} configuration · {Current.Label}";
+                var title = Current.Kind is "publish" or "deploy" ? $"{action} {Current.Kind} configuration" : $"{action} configuration · {Current.Label}";
                 Edit(title, editor, () => items.SelectedItem = previous);
             }
             add.Clicked += (_, _) => Configure(true);
@@ -200,11 +204,9 @@ public sealed class ProjectOperationsPage : WorkspaceView
             var navigation = WorkspaceStyle.Tabs(tabs);
             var divider = WorkspaceStyle.Divider();
             divider.IsVisible = navigation.IsVisible;
-            var guidance = WorkspaceStyle.Caption("PUBLISH_OUT points to the selected file or folder.", 13);
-            guidance.IsVisible = operationKind == "deploy";
             Content = WorkspaceStyle.Stack(
                 WorkspaceStyle.Toolbar(new Label { Text = heading, FontAttributes = FontAttributes.Bold }, recent),
-                WorkspaceStyle.Section("", navigation, divider, guidance, selector, hint,
+                WorkspaceStyle.Section("", navigation, divider, selector, hint,
                     WorkspaceStyle.Actions(run, stop, edit, add, remove)),
                 result);
         }
@@ -263,6 +265,10 @@ public sealed class ProjectOperationsPage : WorkspaceView
             var value = ProjectOperations.Text(settings, field);
             View input = field switch
             {
+                "deliveryMode" => MethodPicker(settings),
+                "passwordId" => ReferencePicker(project, field, value),
+                "remoteDir" => new Entry { Text = value, Placeholder = "/releases" },
+                "buildFolder" => new Entry { Text = value, Placeholder = "e.g. dist or build" },
                 "envSpec" => new Editor { Text = value, Placeholder = "NAME=value or NAME=@VaultLabel, one per line", AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 65 },
                 _ when ToggleFields.Contains(field) => new Switch { IsToggled = settings[field]?.GetValue<bool>() == true },
                 "strategy" => StrategyPicker(value),
@@ -276,24 +282,29 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 "command" or "planCommand" or "headers" => new Editor { Text = value, AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 65 },
                 _ => new Entry { Text = value }
             };
+            var label = field == "cwd" && Current.Kind == "publish" ? "Source folder" : Labels[field];
             var group = WorkspaceStyle.Field(
-                field is "source" or "destDir" or "cwd" ? FolderInput((Entry)input) : input, Labels[field]);
+                field is "source" or "destDir" or "cwd" or "targetDir" or "projectFile" or "buildFolder"
+                    ? FolderInput((Entry)input, field == "projectFile") : input, label);
             groups.Add(field, group);
             controls.Add(field, input);
             if (Current.Kind == "publish")
                 continue;
             group.Margin = new Thickness(0, 0, 0, 12);
             group.MinimumWidthRequest = 205;
-            FlexLayout.SetBasis(group, new FlexBasis(input is Editor ? 1f : .49f, true));
+            FlexLayout.SetBasis(group, new FlexBasis(input is Editor || field is "publishId" or "targetDir" or "remoteDir" ? 1f : .49f, true));
             form.Children.Add(group);
-            if (field == "dbId" && Current.Fields.Contains("envSpec"))
+            if (field == "dbId" && Current.Fields.Contains("command"))
                 AddDatabaseVariable(settings, (Picker)input);
         }
         if (Current.Kind == "publish")
         {
-            form.Children.Add(WorkspaceStyle.AdaptiveGrid([groups["name"], groups["shell"]], 205));
-            form.Children.Add(groups["command"]);
+            form.Children.Add(WorkspaceStyle.AdaptiveGrid([groups["name"], groups["deliveryMode"]], 205));
             form.Children.Add(groups["cwd"]);
+            form.Children.Add(groups["projectFile"]);
+            form.Children.Add(groups["buildFolder"]);
+            form.Children.Add(groups["shell"]);
+            form.Children.Add(groups["command"]);
             form.Children.Add(groups["destDir"]);
             var outputOptions = new Grid
             {
@@ -305,17 +316,48 @@ public sealed class ProjectOperationsPage : WorkspaceView
             outputOptions.Add(groups["versioned"], 2);
             form.Children.Add(outputOptions);
         }
-        if (controls.GetValueOrDefault("strategy") is Picker strategy)
+        if (controls.GetValueOrDefault("deliveryMode") is Picker method)
         {
-            void UpdateStrategy()
+            void UpdateMethod()
             {
-                var id = (strategy.SelectedItem as Choice)?.Id;
-                groups["batches"].IsVisible = id == "rolling";
-                groups["canarySteps"].IsVisible = groups["canaryWait"].IsVisible = id == "canary";
+                var id = (method.SelectedItem as Choice)?.Id;
+                var custom = id == "custom";
+                controls["shell"].IsVisible = controls["command"].IsVisible = custom;
+                if (Current.Kind == "publish")
+                {
+                    ((Entry)controls["cwd"]).Placeholder = id == "folder" ? null : ProjectOperations.Text(project, "repoPath");
+                    groups["projectFile"].IsVisible = id == "dotnet";
+                    groups["buildFolder"].IsVisible = id == "npm";
+                    return;
+                }
+                groups["targetDir"].IsVisible = id is "local" or "network";
+                groups["server"].IsVisible = groups["port"].IsVisible = groups["username"].IsVisible =
+                    groups["remoteDir"].IsVisible = id is "ftp" or "ftps" or "sftp";
+                groups["passwordId"].IsVisible = id is "ftp" or "ftps";
+                ((Entry)controls["port"]).Placeholder = id == "sftp" ? "22" : "21";
+                groups["cwd"].IsVisible = groups["dbId"].IsVisible = groups["strategy"].IsVisible = groups["planCommand"].IsVisible = custom;
+                var strategy = ((Picker)controls["strategy"]).SelectedItem as Choice;
+                groups["batches"].IsVisible = custom && strategy?.Id == "rolling";
+                groups["canarySteps"].IsVisible = groups["canaryWait"].IsVisible = custom && strategy?.Id == "canary";
             }
-            strategy.SelectedIndexChanged += (_, _) => UpdateStrategy();
-            UpdateStrategy();
+            method.SelectedIndexChanged += (_, _) => UpdateMethod();
+            if (controls.GetValueOrDefault("strategy") is Picker strategy)
+                strategy.SelectedIndexChanged += (_, _) => UpdateMethod();
+            UpdateMethod();
         }
+    }
+
+    private Picker MethodPicker(JsonObject settings)
+    {
+        List<Choice> choices = Current.Kind == "publish"
+            ? [new("dotnet", ".NET · Release"), new("npm", "npm · Build"), new("folder", "Copy folder")]
+            : [new("local", "Local folder"), new("network", "Network share"), new("ftps", "FTP with TLS"),
+               new("ftp", "FTP (unencrypted)"), new("sftp", "SFTP · SSH key")];
+        choices.Add(new("custom", "Custom command"));
+        var selected = ProjectOperations.Text(settings, "deliveryMode");
+        if (selected.Length == 0 && ProjectOperations.Text(settings, "command").Length > 0)
+            selected = "custom";
+        return new Picker { ItemsSource = choices, SelectedIndex = choices.FindIndex(choice => choice.Id == selected) };
     }
 
     private static Picker StrategyPicker(string value)
@@ -330,7 +372,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         return new Picker { ItemsSource = choices, SelectedIndex = Math.Max(0, selected) };
     }
 
-    private View FolderInput(Entry path)
+    private View FolderInput(Entry path, bool projectFile = false)
     {
         var row = new Grid
         {
@@ -343,6 +385,23 @@ public sealed class ProjectOperationsPage : WorkspaceView
         {
             try
             {
+                if (projectFile)
+                {
+                    var file = await FilePicker.Default.PickAsync(new PickOptions
+                    {
+                        PickerTitle = "Select .NET project",
+                        FileTypes = new FilePickerFileType(new Dictionary<DevicePlatform, IEnumerable<string>>
+                        {
+                            [DevicePlatform.WinUI] = [".csproj", ".fsproj", ".vbproj"]
+                        })
+                    });
+                    if (file != null)
+                    {
+                        path.Text = file.FullPath;
+                        ((Entry)controls["cwd"]).Text = Path.GetDirectoryName(file.FullPath);
+                    }
+                    return;
+                }
                 if (Host.Window?.Handler?.PlatformView is not Microsoft.UI.Xaml.Window window)
                     return;
                 var picker = new Windows.Storage.Pickers.FolderPicker();
@@ -381,7 +440,9 @@ public sealed class ProjectOperationsPage : WorkspaceView
         FlexLayout.SetBasis(group, new FlexBasis(.49f, true));
         form.Children.Add(group);
         controls.Add("dbVariable", variable);
-        void Update() => variable.IsVisible = database.SelectedItem is Choice { Id.Length: > 0 }
+        var method = controls.GetValueOrDefault("deliveryMode") as Picker;
+        void Update() => variable.IsVisible = (method == null || method.SelectedItem is Choice { Id: "custom" })
+            && database.SelectedItem is Choice { Id.Length: > 0 }
             && (type == null || type.Text?.Trim() == "command");
         var previous = original;
         database.SelectedIndexChanged += (_, _) =>
@@ -394,6 +455,8 @@ public sealed class ProjectOperationsPage : WorkspaceView
         };
         if (type != null)
             type.TextChanged += (_, _) => Update();
+        if (method != null)
+            method.SelectedIndexChanged += (_, _) => Update();
         Update();
     }
 
@@ -401,7 +464,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
     {
         var path = ProjectOperations.Text(settings, "artifactPath");
         var selected = path.Length > 0 ? "file:" + path : ProjectOperations.Text(settings, "publishId");
-        var choices = new List<Choice> { new("", "None · Run deploy command only") };
+        var choices = new List<Choice> { new("", "None") };
         var paths = (data["history"] as JsonArray ?? []).OfType<JsonObject>()
             .Where(row => ProjectOperations.Text(row, "projectId") == projectId &&
                 ProjectOperations.Text(row, "kind") == "publish" && ProjectOperations.Text(row, "status") == "ok")
@@ -423,10 +486,10 @@ public sealed class ProjectOperationsPage : WorkspaceView
 
     private Picker ReferencePicker(JsonObject project, string field, string selected)
     {
-        var document = field == "dbId" ? profile.ReadVault() : project;
+        var document = field is "dbId" or "passwordId" ? profile.ReadVault() : project;
         var group = field switch
         {
-            "dbId" => "entries", "envId" => "envs", "backupId" => "backups", _ => "ops"
+            "dbId" or "passwordId" => "entries", "envId" => "envs", "backupId" => "backups", _ => "ops"
         };
         var choices = new List<Choice> { new("", "None") };
         foreach (var item in (document[group] as JsonArray ?? []).OfType<JsonObject>())
@@ -436,10 +499,13 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 continue;
             var type = ProjectOperations.Text(item, "type");
             var owner = ProjectOperations.Text(item, "projectId");
+            if (field == "passwordId" && (owner.Length != 0 && owner != projectId ||
+                ProjectOperations.Text(item, "kind") == "db" || ProjectOperations.Text(item, "secret").Length == 0))
+                continue;
             if (field == "dbId" && (ProjectOperations.Text(item, "kind") != "db" || (owner.Length != 0 && owner != projectId)) ||
                 field == "dbUpdateId" && type != "db")
                 continue;
-            choices.Add(new Choice(id, ProjectOperations.Text(item, field == "dbId" ? "label" : "name", id)));
+            choices.Add(new Choice(id, ProjectOperations.Text(item, field is "dbId" or "passwordId" ? "label" : "name", id)));
         }
         var current = choices.Find(choice => choice.Id == selected);
         if (current is null)
@@ -507,7 +573,40 @@ public sealed class ProjectOperationsPage : WorkspaceView
                     settings[field] = text?.Trim() ?? "";
             }
 
-            if (controls.ContainsKey("dbVariable"))
+            var mode = ProjectOperations.Text(settings, "deliveryMode");
+            if (controls.ContainsKey("deliveryMode"))
+            {
+                void Require(string field, string message)
+                {
+                    if (ProjectOperations.Text(settings, field).Length > 0) return;
+                    validating = controls[field];
+                    throw new InvalidOperationException(message);
+                }
+                Require("deliveryMode", "Select a method.");
+                if (mode == "custom") Require("command", "Enter a command.");
+                if (Current.Kind == "publish")
+                {
+                    if (mode == "folder" || mode != "custom" && ProjectOperations.Text(project, "repoPath").Length == 0)
+                        Require("cwd", "Choose a source folder.");
+                    if (mode == "npm") Require("buildFolder", "Specify the folder created by npm run build.");
+                    Require("destDir", "Choose a destination folder.");
+                }
+                else if (mode != "custom")
+                {
+                    if (ProjectOperations.Text(settings, "artifactPath").Length == 0)
+                        Require("publishId", "Select a publish configuration or output.");
+                    if (mode is "local" or "network")
+                        Require("targetDir", "Choose a destination folder.");
+                    else
+                    {
+                        Require("server", "Enter the server hostname.");
+                        Require("username", "Enter the server username.");
+                        Require("remoteDir", "Enter the remote folder.");
+                        if (mode != "sftp") Require("passwordId", "Choose a password.");
+                    }
+                }
+            }
+            if (controls.ContainsKey("dbVariable") && (Current.Kind != "deploy" || mode == "custom"))
             {
                 var id = ProjectOperations.Text(settings, "dbId");
                 if (id.Length == 0 || Current.Kind == "backup" && ProjectOperations.Text(settings, "type") != "command")

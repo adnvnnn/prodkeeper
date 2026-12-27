@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 
 namespace ProdKeeper.Core;
 
-public sealed class ProjectOperations
+public sealed partial class ProjectOperations
 {
     private static readonly HttpClient Http = new(new HttpClientHandler
     {
@@ -138,7 +138,7 @@ public sealed class ProjectOperations
                 """;
             return new(await RunSqlAsync(database, sql, output, token));
         }
-        var environment = kind == "backup" && Text(settings, "type") != "command"
+        var environment = kind == "publish" || kind == "backup" && Text(settings, "type") != "command"
             ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             : ReadEnvironment(settings, vault, Text(project, "id"));
         if (kind == "dbupdate")
@@ -226,11 +226,11 @@ public sealed class ProjectOperations
             if (cwd.Length != 0 && Path.GetRelativePath(Path.GetFullPath(cwd), staging) == ".")
                 throw new InvalidOperationException("The publish directory must differ from the working directory.");
             Directory.CreateDirectory(staging);
-            environment["PUBLISH_DIR"] = staging;
-            command = ExpandPublishOutput(command, shell);
-            environment["PUBLISH_STAMP"] = stamp;
-            environment["PUBLISH_NAME"] = name;
-            var result = await RunCommandAsync(command, shell, cwd, environment, output, token);
+            var mode = DeliveryMode(settings, "publish");
+            var result = mode == "custom"
+                ? await RunCommandAsync(ExpandArguments(command, shell, new() { ["output"] = staging, ["stamp"] = stamp, ["name"] = name }),
+                    shell, cwd, environment, output, token)
+                : await PublishFilesAsync(mode, cwd, staging, destination, settings, output, token);
             if (result != 0)
                 return new(result);
             if (!Files(staging).Any())
@@ -258,7 +258,9 @@ public sealed class ProjectOperations
         var id = Text(project, "id");
         var directory = Text(project, "repoPath");
         var branch = Text(settings, "branch");
-        var strategy = Text(settings, "strategy");
+        var mode = DeliveryMode(settings, "deploy");
+        var manual = mode == "custom";
+        var strategy = manual ? Text(settings, "strategy") : "direct";
         if (strategy.Length == 0)
             strategy = "direct";
         if (strategy == "bluegreen")
@@ -279,8 +281,15 @@ public sealed class ProjectOperations
         var test = Flag(settings, "preTest") ? project["test"] as JsonObject : null;
         if (Flag(settings, "preTest") && (test is null || Text(test, "command").Length == 0))
             throw new InvalidOperationException("This deployment requires a test command.");
-        if (Text(settings, "command").Length == 0)
+        var command = manual ? Text(settings, "command") : "";
+        var plan = manual ? Text(settings, "planCommand") : "";
+        if (manual && command.Length == 0)
             throw new InvalidOperationException("Configure a deployment command.");
+        if (!manual && publish is null && existing.Length == 0)
+            throw new InvalidOperationException("Select a publish configuration or an existing output.");
+        var transfer = manual ? null : TransferTarget.Create(mode, settings, vault, id);
+        if (publish is null && existing.Length == 0 && (command.Contains("{output}") || plan.Contains("{output}")))
+            throw new InvalidOperationException("Select a deployment input to use {output}.");
         if (directory.Length == 0 && branch.Length != 0)
             throw new InvalidOperationException("Configure a repository to check the deployment branch.");
 
@@ -291,13 +300,14 @@ public sealed class ProjectOperations
         if (strategy != "direct" && (endpoint is null || Flag(settings, "noHealth")))
             throw new InvalidOperationException("Staged deployment requires an enabled health-check endpoint.");
 
-        var environment = ReadEnvironment(settings, vault, id);
-        environment["DEPLOY_NAME"] = Text(settings, "name");
-        environment["DEPLOY_STRATEGY"] = strategy;
+        var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (manual)
+            AddDatabaseEnvironment(environment, settings, vault, id);
+        var arguments = new Dictionary<string, string> { ["name"] = Text(settings, "name"), ["strategy"] = strategy };
         if (endpoint is not null)
         {
-            environment["DEPLOY_ENV"] = Text(endpoint, "name");
-            environment["DEPLOY_URL"] = Text(endpoint, "url");
+            arguments["environment"] = Text(endpoint, "name");
+            arguments["url"] = Text(endpoint, "url");
         }
         if (directory.Length != 0)
         {
@@ -307,9 +317,9 @@ public sealed class ProjectOperations
             var status = await GitStatus.ReadAsync(directory, token);
             if (status.Contains('\n') || status.Contains("ahead ", StringComparison.Ordinal))
                 throw new InvalidOperationException("Commit your working changes and push the branch before deploying.");
-            environment["DEPLOY_BRANCH"] = current;
-            environment["DEPLOY_COMMIT"] = await GitStatus.RunAsync(directory, "Commit hash", "", token);
-            environment["DEPLOY_VERSION"] = await GitStatus.RunAsync(directory, "Version", "", token);
+            arguments["branch"] = current;
+            arguments["commit"] = await GitStatus.RunAsync(directory, "Commit hash", "", token);
+            arguments["version"] = await GitStatus.RunAsync(directory, "Version", "", token);
         }
 
         var gate = Text(settings, "ciGate");
@@ -325,9 +335,9 @@ public sealed class ProjectOperations
             if (secret is null || tokenId.Length != 0 && secret.Length == 0)
                 throw new InvalidOperationException("The selected GitHub token is unavailable.");
             var github = new GitHubRepository(Text(ci, "repo"), secret);
-            var requestedBranch = environment.GetValueOrDefault("DEPLOY_BRANCH", branch);
+            var requestedBranch = arguments.GetValueOrDefault("branch", branch);
             var runs = await github.RunsAsync(requestedBranch, token);
-            var head = environment.GetValueOrDefault("DEPLOY_COMMIT", "");
+            var head = arguments.GetValueOrDefault("commit", "");
             var latest = (runs?["workflow_runs"] as JsonArray ?? []).OfType<JsonObject>()
                 .Where(run => head.Length == 0 || Text(run, "head_sha") == head)
                 .GroupBy(run => Text(run, "workflow_id", Text(run, "name")))
@@ -368,14 +378,32 @@ public sealed class ProjectOperations
         if (failed is not null)
             return failed;
         var artifact = publish is not null ? results[^1].Artifact : existing.Length > 0 ? existing : null;
+        if (transfer != null)
+            transfer.ValidateSource(artifact);
         if (artifact is not null)
-            environment["PUBLISH_OUT"] = artifact;
+            arguments["output"] = artifact;
 
         var cwd = Text(settings, "cwd");
         if (cwd.Length == 0)
             cwd = directory;
         var shell = Text(settings, "shell", "cmd");
-        var plan = Text(settings, "planCommand");
+        plan = ExpandArguments(plan, shell, arguments);
+        // Resolve all command arguments before approval or database updates.
+        var commands = new List<string>(batches);
+        for (var index = 0; index < batches; index++)
+        {
+            if (strategy == "rolling")
+            {
+                arguments["batch"] = (index + 1).ToString();
+                arguments["batches"] = batches.ToString();
+            }
+            if (strategy == "canary")
+            {
+                arguments["percent"] = percentages[index].ToString();
+                arguments["step"] = (index + 1).ToString();
+            }
+            commands.Add(ExpandArguments(command, shell, arguments));
+        }
         var planOutput = new StringBuilder();
         if (plan.Length != 0)
         {
@@ -396,6 +424,8 @@ public sealed class ProjectOperations
         token.ThrowIfCancellationRequested();
         var target = endpoint is null ? Text(settings, "name") : Text(endpoint, "name", Text(endpoint, "url"));
         var input = artifact is null ? "" : $"\nOutput: {artifact}";
+        if (transfer != null)
+            input += $"\nDestination: {transfer.Description}\nMatching files will be replaced.";
         if (!await approve(target, $"Deploy to {target}?{input}\n{planOutput}", Text(settings, "approval") == "type"))
             throw new OperationCanceledException("Deployment approval was declined.");
         token.ThrowIfCancellationRequested();
@@ -412,19 +442,11 @@ public sealed class ProjectOperations
                 return result;
         }
 
-        for (var index = 0; index < batches; index++)
+        for (var index = 0; index < commands.Count; index++)
         {
-            if (strategy == "rolling")
-            {
-                environment["DEPLOY_BATCH"] = (index + 1).ToString();
-                environment["DEPLOY_BATCHES"] = batches.ToString();
-            }
-            if (strategy == "canary")
-            {
-                environment["CANARY_PERCENT"] = percentages[index].ToString();
-                environment["DEPLOY_STEP"] = (index + 1).ToString();
-            }
-            var result = await RunCommandAsync(Text(settings, "command"), shell, cwd, environment, output, token);
+            var result = transfer != null
+                ? await transfer.SendAsync(artifact!, output, token)
+                : await RunCommandAsync(commands[index], shell, cwd, environment, output, token);
             if (result != 0)
                 return new(result, artifact);
             if (endpoint is not null && !Flag(settings, "noHealth"))
@@ -455,13 +477,40 @@ public sealed class ProjectOperations
     private static int Number(JsonObject item, string field, int fallback, int minimum, int maximum) =>
         int.TryParse(Text(item, field), out var number) ? Math.Clamp(number, minimum, maximum) : fallback;
 
-    // Let the shell expand the path as data so special characters cannot become commands.
-    private static string ExpandPublishOutput(string command, string shell)
+    private static string ExpandArguments(string command, string shell, Dictionary<string, string> values)
     {
-        var powershell = shell == "powershell";
-        var reference = powershell ? "${env:PUBLISH_DIR}" : "%PUBLISH_DIR%";
-        var pattern = powershell ? @"""\{output\}""|'\{output\}'|\{output\}" : @"""\{output\}""|\{output\}";
-        return Regex.Replace(command, pattern, _ => $"\"{reference}\"");
+        // Replace complete arguments once. Never reinterpret placeholders inside a value.
+        if (Regex.IsMatch(command, @"(?i)(?:%|\$\{?env:)PUBLISH_(?:DIR|OUT)\b"))
+            throw new InvalidOperationException("Replace the old publish path variable with \"{output}\".");
+        const string pattern = """(["']?)\{(output|stamp|name|strategy|environment|url|branch|commit|version|batch|batches|percent|step)\}\1""";
+        var scanned = 0;
+        return Regex.Replace(command, pattern, match =>
+        {
+            var key = match.Groups[2].Value;
+            var end = match.Index + match.Length;
+            // Nested command strings require a second layer of shell-specific escaping.
+            var quote = '\0';
+            for (var i = scanned; i < match.Index; i++)
+            {
+                var c = command[i];
+                if (c == quote) quote = '\0';
+                else if (quote == '\0' && (c == '"' || shell == "powershell" && c == '\''))
+                    quote = c;
+            }
+            scanned = end;
+            if (quote != '\0' || (match.Index > 0 && !char.IsWhiteSpace(command[match.Index - 1])) ||
+                (end < command.Length && !char.IsWhiteSpace(command[end])))
+                throw new InvalidOperationException($"Use {{{key}}} as a separate command argument.");
+            if (!values.TryGetValue(key, out var value) || value.Length == 0)
+                throw new InvalidOperationException($"No value is available for {{{key}}}.");
+            if (value.IndexOfAny(['\r', '\n', '\0']) >= 0)
+                throw new InvalidOperationException($"Invalid value for {{{key}}}.");
+            if (shell == "powershell")
+                return "'" + Regex.Replace(value, "['\u2018\u2019\u201a\u201b]", "'$0") + "'";
+            if (value.Contains('"') || value.Contains('%'))
+                throw new InvalidOperationException($"Use PowerShell for {{{key}}} values containing quotes or percent signs.");
+            return $"\"{value}\"";
+        });
     }
 
     private static async Task<int> RunCommandAsync(string command, string shell, string cwd,
@@ -522,9 +571,14 @@ public sealed class ProjectOperations
     }
 
     private static async Task<int> RunProcessAsync(ProcessStartInfo options, IEnumerable<string> secrets,
-        Action<string> output, CancellationToken token)
+        Action<string> output, CancellationToken token, string? standardInput = null)
     {
         token.ThrowIfCancellationRequested();
+        if (standardInput != null)
+        {
+            options.RedirectStandardInput = true;
+            options.StandardInputEncoding = new UTF8Encoding(false);
+        }
         var redactions = secrets.SelectMany(value => value.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)).Distinct()
             .OrderByDescending(value => value.Length).ToArray();
         using var process = Process.Start(options) ?? throw new InvalidOperationException("Could not start the command.");
@@ -538,9 +592,15 @@ public sealed class ProjectOperations
             }
         }
 
+        async Task WriteInputAsync()
+        {
+            if (standardInput == null) return;
+            using var writer = process.StandardInput;
+            await writer.WriteAsync(standardInput.AsMemory(), token);
+        }
         try
         {
-            await Task.WhenAll(process.WaitForExitAsync(token), DrainAsync(process.StandardOutput), DrainAsync(process.StandardError));
+            await Task.WhenAll(process.WaitForExitAsync(token), DrainAsync(process.StandardOutput), DrainAsync(process.StandardError), WriteInputAsync());
             return process.ExitCode;
         }
         finally
@@ -629,6 +689,12 @@ public sealed class ProjectOperations
                 : value;
         }
 
+        AddDatabaseEnvironment(environment, settings, vault, projectId);
+        return environment;
+    }
+
+    private static void AddDatabaseEnvironment(Dictionary<string, string> environment, JsonObject settings, JsonObject vault, string projectId)
+    {
         var database = Text(settings, "dbId");
         if (database.Length != 0)
         {
@@ -637,7 +703,6 @@ public sealed class ProjectOperations
             if (!environment.TryAdd(name, Text(entry, "secret")))
                 throw new InvalidOperationException("The database variable is already defined in Environment variables.");
         }
-        return environment;
     }
 
     // Older operations inherit the previous name until saved with an explicit mapping.
