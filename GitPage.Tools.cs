@@ -8,6 +8,7 @@ public sealed partial class GitPage
     private readonly Dictionary<string, Button> commands = [];
     private readonly Label repoTitle = new() { Text = "Repository", FontAttributes = FontAttributes.Bold };
     private readonly Label tracking = Caption("", 13);
+    private readonly HorizontalStackLayout syncActions = new() { Spacing = 8, IsVisible = false };
     private readonly Label changed = ResultLabel("neutral", "");
     private readonly Label operationTitle = new() { FontAttributes = FontAttributes.Bold };
     private readonly View statusTools, historyTools, stashTools;
@@ -28,6 +29,36 @@ public sealed partial class GitPage
         await Execute(selectedView, "", false, notify: false);
     }
 
+    private View TrackingRow()
+    {
+        tracking.VerticalOptions = LayoutOptions.Center;
+        foreach (var button in new[] { Tool("Incoming", Incoming), Tool("Outgoing", Outgoing) })
+        {
+            button.FontSize = 13;
+            button.Padding = new Thickness(10, 4);
+            button.MinimumHeightRequest = button.HeightRequest = 32;
+            syncActions.Add(button);
+        }
+        var row = new Grid
+        {
+            ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)],
+            RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)],
+            ColumnSpacing = 12
+        };
+        row.Add(tracking);
+        row.Add(syncActions, 1);
+        row.SizeChanged += (_, _) =>
+        {
+            var compact = row.Width < 460;
+            Grid.SetColumnSpan(tracking, compact ? 2 : 1);
+            Grid.SetColumn(syncActions, compact ? 0 : 1);
+            Grid.SetColumnSpan(syncActions, compact ? 2 : 1);
+            Grid.SetRow(syncActions, compact ? 1 : 0);
+            row.RowSpacing = compact && syncActions.IsVisible ? 8 : 0;
+        };
+        return row;
+    }
+
     private async Task RefreshRepository()
     {
         try
@@ -36,8 +67,13 @@ public sealed partial class GitPage
             repo = await GitRepository.Read(directory, timeout.Token);
             var branch = repo.Attached ? repo.Branch : $"Detached HEAD · {repo.Head[..8]}";
             repoTitle.Text = $"{Path.GetFileName(Path.TrimEndingDirectorySeparator(directory))}  /  {branch}";
-            tracking.Text = repo.Tracking ? $"{repo.Upstream}    ↓ {repo.Behind} incoming    ↑ {repo.Ahead} outgoing"
+            ToolTipProperties.SetText(repoTitle, repoTitle.Text);
+            tracking.Text = repo.Tracking ? $"Upstream  ·  {repo.Upstream}"
                 : repo.Attached ? "No upstream branch" : "Switch to a branch to publish changes.";
+            ToolTipProperties.SetText(tracking, tracking.Text);
+            commands["Incoming"].Text = $"↓ Incoming  {repo.Behind}";
+            commands["Outgoing"].Text = $"↑ Outgoing  {repo.Ahead}";
+            syncActions.IsVisible = repo.Tracking;
             changed.Text = repo.Changes switch { 0 => "Working tree clean", 1 => "1 changed file", _ => $"{repo.Changes} changed files" };
             ApplyStatusColor(changed, Label.TextColorProperty, repo.Conflicted ? "fail" : repo.Changes > 0 ? "warn" : "ok");
             await RefreshMergeAsync();
@@ -46,6 +82,7 @@ public sealed partial class GitPage
         {
             repo = null;
             repoTitle.Text = "Repository unavailable";
+            syncActions.IsVisible = false;
             changed.Text = tracking.Text = "";
             mergePanel.IsVisible = false;
             SetOutput(output, error.Message, true);

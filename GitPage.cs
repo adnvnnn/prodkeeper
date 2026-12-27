@@ -94,8 +94,8 @@ public sealed partial class GitPage : WorkspaceView
         commit.Clicked += async (_, _) => await OpenCommit();
         actions.Add(commit);
         commands["Commit"] = commit;
-        statusTools = WorkspaceStyle.Actions(Tool("Incoming", Incoming), Tool("Outgoing", Outgoing),
-            Tool("Stash changes", Stash), Tool("Discard changes", Discard, true), Tool("Undo last commit", Undo, true));
+        statusTools = WorkspaceStyle.Actions(Tool("Stash changes", Stash),
+            Tool("Discard changes", Discard, true), Tool("Undo last commit", Undo, true));
         historyTools = WorkspaceStyle.Actions(Tool("View commit", History), Tool("Cherry-pick", () => HistoryAction("Cherry-pick")),
             Tool("Revert", () => HistoryAction("Revert")));
         stashTools = WorkspaceStyle.Actions(Tool("Save stash", Stash), Tool("View stash", () => StashAction("View stash")),
@@ -107,19 +107,28 @@ public sealed partial class GitPage : WorkspaceView
         };
         SelectView("Status");
 
+        var location = WorkspaceStyle.Caption(directory, 13);
+        foreach (var label in new[] { repoTitle, location, tracking })
+        {
+            label.MaxLines = 1;
+            label.LineBreakMode = LineBreakMode.MiddleTruncation;
+        }
+        ToolTipProperties.SetText(location, directory);
         var repository = new VerticalStackLayout
         {
             Spacing = 4,
             Children =
             {
-                repoTitle, WorkspaceStyle.Caption(directory, 13), tracking, changed
+                repoTitle, location, changed
             }
         };
         progress = WorkspaceStyle.Toolbar(heading, cancel, embedded: true);
         progress.IsVisible = false;
         Content = WorkspaceStyle.Stack(
-            WorkspaceStyle.Toolbar(repository, WorkspaceStyle.Actions(
-                ActionButton("Fetch"), ActionButton("Pull"), ActionButton("Push"), commit, create)),
+            WorkspaceStyle.Section("",
+                WorkspaceStyle.Toolbar(repository, WorkspaceStyle.Actions(
+                    ActionButton("Fetch"), ActionButton("Pull"), ActionButton("Push"), commit, create), embedded: true),
+                WorkspaceStyle.Divider(), TrackingRow()),
             mergePanel,
             WorkspaceStyle.Section("", WorkspaceStyle.Tabs(tabs.ToArray()), WorkspaceStyle.Divider(),
                 statusTools, historyTools, stashTools, branches, tags, progress, WorkspaceStyle.Output(output), graph));
