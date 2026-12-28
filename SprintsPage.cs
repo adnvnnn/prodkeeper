@@ -22,9 +22,11 @@ public sealed class SprintsPage : WorkspaceView
         closeSprint.Style = WorkspaceStyle.Get("PrimaryButton");
         startSprint.Clicked += Start;
         closeSprint.Clicked += Close;
+        var history = WorkspaceStyle.Section("Sprint history", summary);
+        history.SetBinding(IsVisibleProperty, new Binding(nameof(IsVisible), source: summary));
         Content = WorkspaceStyle.Stack(
             WorkspaceStyle.Toolbar(currentSprint, WorkspaceStyle.Actions(startSprint, closeSprint)),
-            WorkspaceStyle.Section("Sprint history", summary));
+            history);
         Refresh();
     }
 
@@ -43,7 +45,7 @@ public sealed class SprintsPage : WorkspaceView
         var active = Active(project);
         startSprint.IsVisible = active is null;
         closeSprint.IsVisible = active is not null;
-        currentSprint.Text = active is null ? "No active sprint" : $"Active · {ProjectOperations.Text(active, "name")}";
+        currentSprint.Text = active is null ? "" : $"Active · {ProjectOperations.Text(active, "name")}";
         var lines = Items(project, "sprints").Reverse().Select(sprint =>
         {
             var name = ProjectOperations.Text(sprint, "name");
@@ -57,8 +59,7 @@ public sealed class SprintsPage : WorkspaceView
             return $"{name} · {state} · {period} · {progress}\n{ProjectOperations.Text(sprint, "goal")}";
         });
         summary.Text = string.Join("\n\n", lines);
-        if (summary.Text.Length == 0)
-            summary.Text = "No sprints yet.";
+        summary.IsVisible = summary.Text.Length > 0;
     }
 
     private void Start(object? sender, EventArgs e)

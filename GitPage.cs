@@ -71,8 +71,8 @@ public sealed partial class GitPage : WorkspaceView
             actions.Add(tab);
         }
 
-        var create = ActionButton("Create branch", "Branch name", "+ New branch");
-        create.Style = WorkspaceStyle.Get("PrimaryButton");
+        HeaderAction = ActionButton("Create branch", "Branch name", "+ New branch");
+        HeaderAction.Style = WorkspaceStyle.Get("PrimaryButton");
         branches = WorkspaceStyle.Actions(
             ActionButton("Switch branch"),
             ActionButton("Track remote branch"),
@@ -127,7 +127,7 @@ public sealed partial class GitPage : WorkspaceView
         Content = WorkspaceStyle.Stack(
             WorkspaceStyle.Section("",
                 WorkspaceStyle.Toolbar(repository, WorkspaceStyle.Actions(
-                    ActionButton("Fetch"), ActionButton("Pull"), ActionButton("Push"), commit, create), embedded: true),
+                    ActionButton("Fetch"), ActionButton("Pull"), ActionButton("Push"), commit), embedded: true),
                 WorkspaceStyle.Divider(), TrackingRow()),
             mergePanel,
             WorkspaceStyle.Section("", WorkspaceStyle.Tabs(tabs.ToArray()), WorkspaceStyle.Divider(),

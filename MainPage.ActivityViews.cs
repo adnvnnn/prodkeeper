@@ -121,6 +121,34 @@ public partial class MainPage
             Caption("Data folder: " + FileSystem.AppDataDirectory));
     }
 
+    internal void AddOperationRow(VerticalStackLayout rows, JsonObject item, string? projectName = null)
+    {
+        var when = long.TryParse(Field(item, "start"), out var start) && start is > 0 and <= 253402300799999
+            ? DateTimeOffset.FromUnixTimeMilliseconds(start).ToLocalTime().ToString("g") : "";
+        var subtitle = string.Join(" · ", new[] { projectName, when }.Where(value => !string.IsNullOrEmpty(value)));
+        var title = Field(item, "title", Field(item, "kind"));
+        var detail = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)],
+            ColumnSpacing = 12, Padding = new Thickness(4, 8) };
+        detail.Add(new VerticalStackLayout { Spacing = 3, VerticalOptions = LayoutOptions.Center,
+            Children = { new Label { Text = title, LineBreakMode = LineBreakMode.TailTruncation }, Caption(subtitle) } });
+        var state = Field(item, "status");
+        var badge = ResultLabel(state);
+        badge.VerticalOptions = LayoutOptions.Center;
+        detail.Add(badge, 1);
+        void OpenLog()
+        {
+            var log = Field(item, "log", Field(item, "error"));
+            var output = new Label { Text = log.Length == 0 ? "No output was recorded." : log, FontFamily = "Consolas" };
+            ShowDialog(title, ResultLabel(state), Output(output, scrollable: true), Actions(ActionButton("Close", CloseDialog)));
+        }
+        var open = ActionButton("Log", OpenLog, "NavButton");
+        ToolTipProperties.SetText(open, "View operation log");
+        detail.Add(open, 2);
+        if (rows.Children.Count > 0)
+            rows.Children.Add(Divider());
+        rows.Children.Add(detail);
+    }
+
     private void RenderHistory(JsonObject? snapshot = null)
     {
         if (historyRevision == profile.Revision && HistoryPanel.Children.Count > 0)
@@ -161,7 +189,8 @@ public partial class MainPage
         }, "DangerButton");
         kind.WidthRequest = project.WidthRequest = 184;
         HistoryPanel.Children.Add(Toolbar(Actions(project, kind), clear));
-        HistoryPanel.Children.Add(Panel(rows, new Thickness(16)));
+        var historyList = Panel(rows, new Thickness(16));
+        HistoryPanel.Children.Add(historyList);
 
         void Update()
         {
@@ -176,36 +205,13 @@ public partial class MainPage
                          (selectedProject.Id.Length == 0 || Field(item, "projectId") == selectedProject.Id)).ToArray();
             var pending = new Queue<Action>();
             foreach (var item in matches.Take(150))
-                pending.Enqueue(() => AddRow(item));
+                pending.Enqueue(() => AddOperationRow(rows, item, names[Field(item, "projectId")].FirstOrDefault()));
             RenderRows(pending, () => generation == historyGeneration && section == "History",
                 () => historyRevision = revision);
 
-            void AddRow(JsonObject item)
-            {
-                var name = names[Field(item, "projectId")].FirstOrDefault() ?? "";
-                var title = Field(item, "title", Field(item, "kind"));
-                var detail = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)],
-                    ColumnSpacing = 12, Padding = new Thickness(4, 8) };
-                detail.Add(new VerticalStackLayout { Children = { new Label { Text = title }, Caption(name) } });
-                var state = Field(item, "status");
-                var badge = ResultLabel(state);
-                badge.VerticalOptions = LayoutOptions.Center;
-                detail.Add(badge, 1);
-                void OpenLog()
-                {
-                    var log = Field(item, "log", Field(item, "error"));
-                    var output = new Label { Text = log.Length == 0 ? "No output was recorded." : log, FontFamily = "Consolas" };
-                    ShowDialog(title, ResultLabel(state), Output(output, scrollable: true), Actions(ActionButton("Close", CloseDialog)));
-                }
-                var open = ActionButton("Log", OpenLog, "NavButton");
-                ToolTipProperties.SetText(open, "View operation log");
-                detail.Add(open, 2);
-                if (rows.Children.Count > 0)
-                    rows.Children.Add(Divider());
-                rows.Children.Add(detail);
-            }
-            if (matches.Length == 0)
-                rows.Children.Add(Caption(selectedKind.Id.Length > 0 || selectedProject.Id.Length > 0 ? "No matching operations." : "No operations recorded."));
+            historyList.IsVisible = matches.Length > 0 || selectedKind.Id.Length > 0 || selectedProject.Id.Length > 0;
+            if (matches.Length == 0 && historyList.IsVisible)
+                rows.Children.Add(Caption("No matching operations."));
         }
 
         void FilterChanged(object? sender, EventArgs args)
@@ -264,7 +270,7 @@ public partial class MainPage
             pending.Enqueue(() => AddEntry(id, label, caption, hasSecret));
         }
         if (pending.Count == 0)
-            rows.Children.Add(Caption("No vault entries."));
+            return;
         var panel = Panel(rows, new Thickness(16));
         VaultRows.Children.Add(panel);
         RenderRows(pending, () => panel.Parent == VaultRows);

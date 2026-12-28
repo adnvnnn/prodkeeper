@@ -42,7 +42,7 @@ public partial class MainPage
         {
             var create = ActionButton("Add first project", () => OnNewProject(null, EventArgs.Empty), "PrimaryButton");
             create.HorizontalOptions = LayoutOptions.Start;
-            ProjectCards.Children.Add(Section("No projects", create));
+            ProjectCards.Children.Add(create);
             ProjectsActions.IsVisible = false;
             return;
         }
@@ -217,10 +217,12 @@ public partial class MainPage
         await ShowAlertAsync("Could not open folder", "Check the local repository path in Edit project.", "OK");
     }
 
-    private void SetSectionContent(View? content)
+    private void SetSectionContent(View? content, Button? headerAction = null)
     {
         if (SectionContent.Content is WorkspaceView previous)
             previous.Deactivate();
+        SectionHeaderAction.Content = headerAction ?? (content as WorkspaceView)?.HeaderAction;
+        SectionHeaderAction.IsVisible = SectionHeaderAction.Content is not null;
         SectionContent.Content = content;
         SectionContent.IsVisible = content is not null;
     }
@@ -243,21 +245,23 @@ public partial class MainPage
 
         var selectedProject = destination is "git" or "status" ? Find(data ?? profile.ReadProjects(), "projects", project) : null;
         var repo = selectedProject is null ? "" : Field(selectedProject, "repoPath");
+        Button? headerAction = null;
+        if (destination == "git" && repo.Length == 0)
+            headerAction = ActionButton("Set path", ShowProjectEditor, "PrimaryButton");
         SetSectionContent(destination switch
         {
             "overview" => ProjectDashboard(project.Id, data),
             "tasks" or "vault" => null,
             "sprints" => new SprintsPage(this, profile, project.Id),
-            "git" when repo.Length == 0 => Section("No Git repository path",
-                Actions(ActionButton("Set path", ShowProjectEditor, "PrimaryButton"))),
+            "git" when repo.Length == 0 => null,
             "git" => new GitPage(this, repo),
             "release" or "ci" => new GitHubPage(this, profile, project.Id, destination == "release"),
             "settings" => new ProjectOperationsPage(this, profile, project.Id, operationKind ?? "run", "project-settings"),
             "db" => new ProjectOperationsPage(this, profile, project.Id, operationKind ?? "dbupdate", "database", selectedConfig: selectedConfig),
             "publish" or "deploy" => new ProjectOperationsPage(this, profile, project.Id, destination, selectedConfig: selectedConfig),
-            "status" when selectedProject is not null => LiveStatus(selectedProject),
+            "status" when selectedProject is not null => LiveStatus(selectedProject, out headerAction),
             _ => new ProjectOperationsPage(this, profile, project.Id, destination)
-        });
+        }, headerAction);
         if (TaskPanel.IsVisible)
             RenderTasks(data);
         if (VaultPanel.IsVisible)
@@ -300,6 +304,8 @@ public partial class MainPage
             RunningButton.IsVisible = runningCommands.Count > 0;
             if (profile.IsUnlocked && section == "History")
                 RenderHistory();
+            else if (profile.IsUnlocked && SectionContent.Content is ProjectOperationsPage operations)
+                operations.RefreshHistory();
         }
     }
 
@@ -410,8 +416,6 @@ public partial class MainPage
             laneHeader.Add(Caption(matches.Length.ToString(), 11.5), 1);
             content.Children.Add(laneHeader);
             content.Children.Add(Divider());
-            if (matches.Length == 0)
-                content.Children.Add(Caption("No tasks"));
             foreach (var task in matches)
                 cards.Enqueue(() => content.Children.Add(TaskCard(task, projectId)));
             var panel = Panel(content, new Thickness(14, 12));

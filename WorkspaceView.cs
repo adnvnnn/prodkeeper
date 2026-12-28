@@ -2,6 +2,8 @@ namespace ProdKeeper;
 
 public abstract class WorkspaceView(ContentPage host) : ContentView
 {
+    internal Button? HeaderAction { get; private protected set; }
+
     protected ContentPage Host { get; } = host;
 
     protected Task<bool> ShowAlertAsync(string title, string message, string accept, string cancel) =>

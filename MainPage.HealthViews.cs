@@ -6,16 +6,13 @@ namespace ProdKeeper;
 
 public partial class MainPage
 {
-    private View LiveStatus(JsonObject project)
+    private View? LiveStatus(JsonObject project, out Button? headerAction)
     {
         var id = Field(project, "id");
-        var environments = Records(project, "envs")
-            .Where(item => Field(item, "url").Length != 0 || Field(item, "checkUrl").Length != 0).ToArray();
-        if (environments.Length == 0)
-            return Section("No monitoring URL",
-                Actions(ActionButton("Open Operations", () => ShowProjectTab("settings", "health"), "PrimaryButton")));
-
+        var environments = Records(project, "envs").ToArray();
+        headerAction = ActionButton("+ New health check", () => EditHealthCheck(id), "PrimaryButton");
         var data = project.Root;
+        var sections = Stack();
         var healthy = 0;
         var failed = 0;
         var cards = environments.Select(endpoint =>
@@ -25,6 +22,8 @@ public partial class MainPage
             if (target.Length == 0)
                 target = Field(endpoint, "url");
             var name = Field(endpoint, "name", target);
+            if (target.Length == 0)
+                return Section(name, Actions(HealthButtons(id, endpoint)));
             var samples = (data["checks"]?[checkId] as JsonArray ?? []).OfType<JsonObject>().ToArray();
             var result = samples.LastOrDefault();
             var isHealthy = (bool?)result?["ok"] == true;
@@ -75,6 +74,7 @@ public partial class MainPage
                     try { await Launcher.Default.OpenAsync(address); }
                     catch (Exception error) { ShowToast(error.Message, "fail"); }
                 }));
+            actions.AddRange(HealthButtons(id, endpoint));
             var statusText = result is null ? "Not checked" : isHealthy ? "Healthy" : "Check failed";
             var summary = ResultLabel(result is null ? "cancel" : isHealthy ? "ok" : "fail",
                 lastCheck.Length == 0 ? statusText : $"{statusText} · Last checked {lastCheck}");
@@ -85,7 +85,127 @@ public partial class MainPage
         }).ToArray();
         var totals = Actions(ResultLabel("ok", $"{healthy} healthy"), ResultLabel("fail", $"{failed} failed"),
             ResultLabel("cancel", $"{cards.Length - healthy - failed} unchecked"));
-        return Stack(totals, AdaptiveGrid(cards, 550));
+        if (cards.Length > 0)
+        {
+            sections.Add(totals);
+            sections.Add(AdaptiveGrid(cards, 550));
+        }
+        var history = new VerticalStackLayout { Spacing = 0 };
+        foreach (var row in Records(data.AsObject(), "history")
+            .Where(row => Field(row, "projectId") == id && Field(row, "kind") == "health").Take(15))
+            AddOperationRow(history, row);
+        if (history.Children.Count > 0)
+            sections.Add(Section("Recent operations", history));
+        return sections.Children.Count == 0 ? null : sections;
+    }
+
+    private View[] HealthButtons(string projectId, JsonObject endpoint) =>
+    [
+        ActionButton("Edit", () => EditHealthCheck(projectId, endpoint)),
+        ActionButton("Delete", async () =>
+        {
+            var id = Field(endpoint, "id");
+            var name = Field(endpoint, "name", Field(endpoint, "url"));
+            if (!await ShowAlertAsync("Delete health check", $"Delete \"{name}\"? The history is kept.", "Delete", "Cancel"))
+                return;
+            try
+            {
+                var data = profile.ReadProjects();
+                var project = Records(data, "projects").First(p => Field(p, "id") == projectId);
+                if (Records(project, "deploys").Any(d => Field(d, "envId") == id))
+                {
+                    ShowToast("Change the environment in linked deployments before deleting this check.", "warn");
+                    return;
+                }
+                var item = Records(project, "envs").First(e => Field(e, "id") == id);
+                project["envs"]!.AsArray().Remove(item);
+                profile.SaveProjects(data);
+                ShowProjectTab("status");
+                SyncAlerts();
+                ShowToast("Health check deleted");
+            }
+            catch (Exception error) { ShowToast(error.Message, "fail"); }
+        }, "DangerButton")
+    ];
+
+    private void EditHealthCheck(string projectId, JsonObject? endpoint = null)
+    {
+        string Value(string key) => endpoint is null ? "" : Field(endpoint, key);
+        var name = new Entry { Text = Value("name") };
+        var site = new Entry { Text = Value("url") };
+        var target = new Entry { Text = Value("checkUrl"), Placeholder = "Defaults to site URL" };
+        var methods = new[] { "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS" };
+        var method = new Picker { ItemsSource = methods, SelectedIndex = Value("method").Length == 0
+            ? 0 : Array.IndexOf(methods, Value("method").ToUpperInvariant()) };
+        var expected = new Entry { Text = Value("expect"), Placeholder = "Any 2xx" };
+        var keyword = new Entry { Text = Value("keyword") };
+        var headers = new Editor { Text = Value("headers"), Placeholder = "Name: value, one per line",
+            AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 65 };
+        var error = new Label { Style = Get("DialogMessage") };
+        var submit = ActionButton("Save", Save);
+        OpenEditor(endpoint is null ? "New health check" : "Edit health check", null,
+            WorkspaceStyle.Field(name, "Name"), WorkspaceStyle.Field(site, "Site URL"),
+            WorkspaceStyle.Field(target, "Health-check URL"),
+            AdaptiveGrid([WorkspaceStyle.Field(method, "HTTP method"), WorkspaceStyle.Field(expected, "Expected HTTP status")], 180),
+            WorkspaceStyle.Field(keyword, "Required response text"), WorkspaceStyle.Field(headers, "Request headers"),
+            error, EditorFooter(submit));
+
+        void Save()
+        {
+            error.Text = "";
+            var url = site.Text?.Trim() ?? "";
+            var checkUrl = target.Text?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(name.Text)) { FieldError(name, "Enter a name."); return; }
+            if (url.Length == 0 && checkUrl.Length == 0)
+            {
+                FieldError(target, "Enter a site URL or health-check URL.");
+                return;
+            }
+            ClearFieldError(target);
+            foreach (var input in new[] { site, target })
+            {
+                if (string.IsNullOrWhiteSpace(input.Text)) continue;
+                if (!Uri.TryCreate(input.Text.Trim(), UriKind.Absolute, out var uri) ||
+                    uri.Scheme is not ("http" or "https") || uri.UserInfo.Length != 0)
+                {
+                    FieldError(input, "Enter an HTTP or HTTPS URL without embedded credentials.");
+                    return;
+                }
+            }
+            if (method.SelectedItem is not string verb) { FieldError(method, "Select an HTTP method."); return; }
+            if (!string.IsNullOrWhiteSpace(expected.Text) && (!int.TryParse(expected.Text, out var code) || code is < 100 or > 599))
+            {
+                FieldError(expected, "Enter an HTTP status from 100 to 599.");
+                return;
+            }
+            if ((headers.Text ?? "").Split('\n').Any(line => line.Trim().Length > 0 && line.Trim().IndexOf(':') <= 0))
+            {
+                FieldError(headers, "Use Name: value for each header.");
+                return;
+            }
+            try
+            {
+                var data = profile.ReadProjects();
+                var project = Records(data, "projects").First(p => Field(p, "id") == projectId);
+                var checks = (JsonArray)(project["envs"] ??= new JsonArray());
+                var item = endpoint is null ? new JsonObject { ["id"] = Guid.NewGuid().ToString() }
+                    : checks.OfType<JsonObject>().First(e => Field(e, "id") == Value("id"));
+                item["name"] = name.Text.Trim();
+                item["url"] = url;
+                item["checkUrl"] = checkUrl;
+                item["method"] = verb;
+                item["headers"] = headers.Text?.Trim() ?? "";
+                item["expect"] = expected.Text?.Trim() ?? "";
+                item["keyword"] = keyword.Text?.Trim() ?? "";
+                if (endpoint is null) checks.Add(item);
+                profile.SaveProjects(data);
+                FinishEditor();
+                ShowProjectTab("status");
+                SyncAlerts();
+                ShowToast("Health check saved");
+            }
+            catch (Exception ex) { error.Text = ex.Message; }
+        }
     }
 
     private async Task CheckWebsite(string projectId, JsonObject endpoint, bool recordHistory = true)
@@ -100,7 +220,8 @@ public partial class MainPage
             return;
 
         var data = profile.ReadProjects();
-        if (!Records(data, "projects").Any(project => Field(project, "id") == projectId))
+        var project = Records(data, "projects").FirstOrDefault(item => Field(item, "id") == projectId);
+        if (project is null || !Records(project, "envs").Any(item => Field(item, "id") == checkId && JsonNode.DeepEquals(item, endpoint)))
             return;
         var checks = (JsonObject)(data["checks"] ??= new JsonObject());
         var samples = (JsonArray)(checks[checkId] ??= new JsonArray());
@@ -117,7 +238,7 @@ public partial class MainPage
             var history = (JsonArray)(data["history"] ??= new JsonArray());
             history.Insert(0, new JsonObject
             {
-                ["id"] = Guid.NewGuid().ToString(), ["projectId"] = projectId, ["kind"] = "health",
+                ["id"] = Guid.NewGuid().ToString(), ["projectId"] = projectId, ["kind"] = "health", ["refId"] = checkId,
                 ["title"] = "Health check · " + Field(endpoint, "name", Field(endpoint, "url")), ["start"] = started, ["end"] = finished,
                 ["status"] = result?.IsHealthy == true ? "ok" : "fail", ["log"] = result?.ToString() ?? errorMessage
             });
@@ -125,7 +246,7 @@ public partial class MainPage
                 history.RemoveAt(history.Count - 1);
         }
         profile.SaveProjects(data);
-        if (section == "Project" && projectTab == "status" && (Projects.SelectedItem as Choice)?.Id == projectId)
+        if (recordHistory && section == "Project" && projectTab == "status" && (Projects.SelectedItem as Choice)?.Id == projectId)
             ShowProjectTab("status");
         if (recordHistory)
             SyncAlerts();

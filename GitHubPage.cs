@@ -149,8 +149,11 @@ public sealed class GitHubPage : WorkspaceView
         Content = content;
     }
 
-    private void UpdateRepositoryName() =>
-        repositoryName.Text = string.IsNullOrWhiteSpace(repository.Text) ? "No repository configured" : repository.Text.Trim();
+    private void UpdateRepositoryName()
+    {
+        repositoryName.Text = repository.Text?.Trim();
+        repositoryName.IsVisible = !string.IsNullOrEmpty(repositoryName.Text);
+    }
 
     private JsonObject Project(JsonObject data) =>
         data["projects"]!.AsArray().OfType<JsonObject>().First(item => ProjectOperations.Text(item, "id") == projectId);
