@@ -169,19 +169,52 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 tab.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: category));
                 return tab;
             }).ToArray();
-            var hint = WorkspaceStyle.Caption("No saved configurations.", 13);
+            var title = new Label { Text = heading, FontAttributes = FontAttributes.Bold, MaxLines = 1, LineBreakMode = LineBreakMode.TailTruncation };
+            var summary = WorkspaceStyle.Caption("", 13);
+            summary.MaxLines = 1;
+            summary.LineBreakMode = LineBreakMode.TailTruncation;
             var selector = WorkspaceStyle.Field(items);
+            View emptyState;
+            if (separate)
+            {
+                emptyState = new VerticalStackLayout
+                {
+                    Spacing = 4,
+                    Children =
+                    {
+                        new Label { Text = $"No {heading.ToLowerInvariant()} configurations", FontAttributes = FontAttributes.Bold },
+                        WorkspaceStyle.Caption(operationKind == "publish"
+                            ? "Create a configuration to build the project and write its output to a folder or ZIP."
+                            : "Create a configuration to send a published output to a server or folder.", 13)
+                    }
+                };
+            }
+            else
+                emptyState = WorkspaceStyle.Caption("No saved configurations.", 13);
+            var createFirst = new Button { Text = "New configuration", Style = WorkspaceStyle.Get("PrimaryButton") };
+            createFirst.Clicked += (_, _) => Configure(true);
             void UpdateSelection()
             {
                 if (category.SelectedIndex < 0) return;
-                var selected = items.SelectedItem is Choice;
+                var picked = items.SelectedItem as Choice;
+                var selected = picked is not null;
                 var empty = IsCollection && items.ItemsSource.Count == 0;
                 items.IsVisible = IsCollection && !empty;
-                hint.IsVisible = empty;
+                emptyState.IsVisible = empty;
                 edit.IsVisible = run.IsVisible = !IsCollection || selected;
                 remove.IsVisible = IsCollection && selected;
+                add.IsVisible = IsCollection && !empty;
+                createFirst.IsVisible = separate && empty;
                 outcome.IsVisible = false;
                 output.Text = "";
+                if (!separate) return;
+                title.Text = picked?.Name ?? heading;
+                var current = picked is null ? null : Selection(Project(profile.ReadProjects()));
+                summary.Text = current is null
+                    ? operationKind == "publish" ? "Build the project and write its output to a destination."
+                        : "Send a published output to a destination."
+                    : DescribeOperation(operationKind, current);
+                ToolTipProperties.SetText(summary, summary.Text);
             }
             edit.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: save));
             refreshSelection = UpdateSelection;
@@ -205,9 +238,11 @@ public sealed class ProjectOperationsPage : WorkspaceView
             var divider = WorkspaceStyle.Divider();
             divider.IsVisible = navigation.IsVisible;
             Content = WorkspaceStyle.Stack(
-                WorkspaceStyle.Toolbar(new Label { Text = heading, FontAttributes = FontAttributes.Bold }, recent),
-                WorkspaceStyle.Section("", navigation, divider, selector, hint,
-                    WorkspaceStyle.Actions(run, stop, edit, add, remove)),
+                WorkspaceStyle.Toolbar(separate
+                    ? new VerticalStackLayout { Spacing = 4, Children = { title, summary } }
+                    : title, recent),
+                WorkspaceStyle.Section("", navigation, divider, selector, emptyState,
+                    WorkspaceStyle.Actions(run, stop, edit, add, remove, createFirst)),
                 result);
         }
         category.SelectedIndex = Array.FindIndex(availableOperations, operation => operation.Kind == operationKind);
@@ -246,7 +281,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
             .Select(item => new Choice(ProjectOperations.Text(item, "id"), ProjectOperations.Text(item, "name", ProjectOperations.Text(item, "url"))))
             .ToList() : [];
         items.ItemsSource = choices;
-        items.SelectedItem = choices.Find(choice => choice.Id == select);
+        items.SelectedItem = choices.Find(choice => choice.Id == select) ?? choices.FirstOrDefault();
         remove.IsVisible = IsCollection && items.SelectedItem is not null;
         remove.IsEnabled = items.SelectedItem is not null;
         refreshSelection?.Invoke();
@@ -345,6 +380,39 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 strategy.SelectedIndexChanged += (_, _) => UpdateMethod();
             UpdateMethod();
         }
+    }
+
+    private static string DescribeOperation(string kind, JsonObject settings)
+    {
+        var mode = ProjectOperations.Text(settings, "deliveryMode");
+        if (mode.Length == 0 && ProjectOperations.Text(settings, "command").Length > 0)
+            mode = "custom";
+        if (kind == "publish")
+        {
+            var method = mode switch
+            {
+                "dotnet" => ".NET · Release", "npm" => "npm · Build", "folder" => "Copy folder",
+                "custom" => "Custom command", _ => "No method"
+            };
+            var destination = ProjectOperations.Text(settings, "destDir");
+            var parts = new List<string> { method, destination.Length > 0 ? "Destination: " + destination : "No destination" };
+            if (settings["zip"]?.GetValue<bool>() == true) parts.Add("ZIP");
+            if (settings["versioned"]?.GetValue<bool>() == true) parts.Add("Versioned");
+            return string.Join(" · ", parts);
+        }
+        var deployment = mode switch
+        {
+            "local" => "Local folder", "network" => "Network share", "ftps" => "FTP with TLS",
+            "ftp" => "FTP (unencrypted)", "sftp" => "SFTP · SSH key", "custom" => "Custom command",
+            _ => "No method"
+        };
+        var target = mode switch
+        {
+            "local" or "network" => ProjectOperations.Text(settings, "targetDir"),
+            "ftp" or "ftps" or "sftp" => ProjectOperations.Text(settings, "server") + ProjectOperations.Text(settings, "remoteDir"),
+            _ => ""
+        };
+        return target.Length > 0 ? $"{deployment} · Destination: {target}" : deployment;
     }
 
     private Picker MethodPicker(JsonObject settings)
@@ -831,11 +899,25 @@ public sealed class ProjectOperationsPage : WorkspaceView
             .Where(item => Current.Kind is not ("publish" or "deploy") || ProjectOperations.Text(item, "kind") == Current.Kind)
             .Take(15);
         history.Children.Clear();
-        foreach (var item in entries)
+        var rows = entries.ToArray();
+        if (rows.Length == 0)
         {
-            var row = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 12 };
-            row.Add(new Label { Text = ProjectOperations.Text(item, "title") });
-            row.Add(WorkspaceStyle.ResultLabel(ProjectOperations.Text(item, "status")), 1);
+            history.Children.Add(WorkspaceStyle.Caption("No operations recorded yet.", 13));
+            return;
+        }
+        foreach (var item in rows)
+        {
+            var row = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)], ColumnSpacing = 12 };
+            var name = new Label { Text = ProjectOperations.Text(item, "title"), LineBreakMode = LineBreakMode.TailTruncation };
+            row.Add(name);
+            var when = long.TryParse(ProjectOperations.Text(item, "start"), out var start) && start is > 0 and <= 253402300799999
+                ? $"{DateTimeOffset.FromUnixTimeMilliseconds(start).ToLocalTime():g}" : "";
+            var time = WorkspaceStyle.Caption(when, 13);
+            time.VerticalOptions = LayoutOptions.Center;
+            row.Add(time, 1);
+            var status = WorkspaceStyle.ResultLabel(ProjectOperations.Text(item, "status"));
+            status.VerticalOptions = LayoutOptions.Center;
+            row.Add(status, 2);
             history.Children.Add(row);
         }
     }
