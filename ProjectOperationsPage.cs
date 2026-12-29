@@ -51,6 +51,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
     private readonly Operation[] availableOperations;
     private readonly Picker category = new() { Title = "Operation" };
     private readonly Picker items = new();
+    private readonly VerticalStackLayout configCards = new() { Spacing = 12 };
     private readonly Layout form;
     private readonly Label output = new() { FontFamily = "Consolas" };
     private readonly VerticalStackLayout history = new() { Spacing = 0 };
@@ -88,34 +89,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         {
             if (items.SelectedItem is not Choice choice)
                 return;
-            if (!await ShowAlertAsync("Delete configuration", $"Delete \"{choice.Name}\"? The history is kept.", "Delete", "Cancel"))
-                return;
-            try
-            {
-                var data = profile.ReadProjects();
-                var project = Project(data);
-                var collection = project[Current.Group] as JsonArray;
-                var target = collection?.OfType<JsonObject>().FirstOrDefault(item => ProjectOperations.Text(item, "id") == choice.Id);
-                if (target is null)
-                    return;
-                collection!.Remove(target);
-                foreach (var deploy in (project["deploys"] as JsonArray ?? []).OfType<JsonObject>())
-                {
-                    if (ProjectOperations.Text(deploy, "backupId") == choice.Id)
-                        deploy["backupId"] = "";
-                    if (ProjectOperations.Text(deploy, "dbUpdateId") == choice.Id)
-                        deploy["dbUpdateId"] = "";
-                    if (ProjectOperations.Text(deploy, "publishId") == choice.Id)
-                        deploy["publishId"] = "";
-                }
-                profile.SaveProjects(data);
-                RefreshItems();
-                ((MainPage)Host).ShowToast("Configuration deleted", "ok");
-                outcome.IsVisible = false;
-                output.Text = "";
-                (Host as MainPage)?.SyncAlerts();
-            }
-            catch (Exception error) { WorkspaceStyle.SetOutput(output, error.Message, failed: true); }
+            await DeleteConfiguration(choice.Id);
         };
         save.Clicked += (_, _) => Save();
         stop.Clicked += (_, _) => active?.Cancel();
@@ -167,42 +141,122 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 return tab;
             }).ToArray();
             var title = new Label { Text = heading, IsVisible = group is not ("project-settings" or "database") && operationKind != "backup", FontAttributes = FontAttributes.Bold, MaxLines = 1, LineBreakMode = LineBreakMode.TailTruncation };
-            var summary = WorkspaceStyle.Caption("", 13);
-            var source = new Label { LineBreakMode = LineBreakMode.CharacterWrap };
-            var destination = new Label { LineBreakMode = LineBreakMode.CharacterWrap };
-            var paths = WorkspaceStyle.AdaptiveGrid([
-                WorkspaceStyle.Field(source, "Source folder"),
-                WorkspaceStyle.Field(destination, "Destination folder")
-            ], 260);
-            paths.IsVisible = operationKind == "publish";
-            var details = WorkspaceStyle.Stack(summary, paths);
             var selector = WorkspaceStyle.Field(items, "Configuration");
+            var emptyState = WorkspaceStyle.Caption(operationKind == "publish"
+                ? "No publish configurations yet. Create one to build the project and write its output to a folder or ZIP."
+                : "No deploy configurations yet. Create one to send a published output to a server or folder.", 13);
             void UpdateSelection()
             {
                 if (category.SelectedIndex < 0) return;
                 var picked = items.SelectedItem as Choice;
                 var selected = picked is not null;
                 var empty = IsCollection && items.ItemsSource.Count == 0;
-                items.IsVisible = IsCollection && !empty;
+                items.IsVisible = IsCollection && !empty && !separate;
+                emptyState.IsVisible = separate && empty;
                 edit.IsVisible = run.IsVisible = !IsCollection || selected;
                 remove.IsVisible = IsCollection && selected;
                 add.IsVisible = IsCollection;
                 outcome.IsVisible = false;
                 output.Text = "";
-                if (!separate) return;
-                details.IsVisible = selected;
-                if (picked is null) return;
+            }
+            void RenderCards()
+            {
+                configCards.Children.Clear();
+                UpdateSelection();
+                if (items.ItemsSource is not IEnumerable<Choice> choices)
+                    return;
                 var project = Project(profile.ReadProjects());
-                var current = Selection(project);
-                if (current is null) return;
-                summary.Text = DescribeOperation(operationKind, current);
-                if (operationKind != "publish") return;
-                var cwd = ProjectOperations.Text(current, "cwd");
-                source.Text = cwd.Length > 0 ? cwd : ProjectOperations.Text(project, "repoPath");
-                destination.Text = ProjectOperations.Text(current, "destDir");
+                var kind = Current.Kind;
+                foreach (var choice in choices)
+                {
+                    var config = Collection(project).FirstOrDefault(item => ProjectOperations.Text(item, "id") == choice.Id);
+                    var info = new VerticalStackLayout { Spacing = 4 };
+                    info.Children.Add(new Label
+                    {
+                        Text = choice.Name, FontAttributes = FontAttributes.Bold, FontSize = 15,
+                        LineBreakMode = LineBreakMode.WordWrap
+                    });
+                    if (config is not null)
+                    {
+                        var summary = WorkspaceStyle.Caption(DescribeOperation(kind, config), 13);
+                        summary.LineBreakMode = LineBreakMode.WordWrap;
+                        info.Children.Add(summary);
+                    }
+                    var cardRun = new Button { Text = Current.Label, Style = WorkspaceStyle.Get("PrimaryButton") };
+                    cardRun.Clicked += async (_, _) =>
+                    {
+                        if (active is not null) return;
+                        items.SelectedItem = choice;
+                        await RunOperationAsync();
+                    };
+                    cardRun.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: run));
+                    var cardEdit = CommandButton("Edit", () =>
+                    {
+                        items.SelectedItem = choice;
+                        Configure(false);
+                    });
+                    cardEdit.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: save));
+                    var cardRemove = new Button { Text = "Delete", Style = WorkspaceStyle.Get("DangerButton") };
+                    cardRemove.Clicked += async (_, _) => await DeleteConfiguration(choice.Id);
+                    cardRemove.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: run));
+                    var cardButtons = new List<View> { cardRun, cardEdit };
+                    if (kind == "publish")
+                    {
+                        var destinationPath = config is null ? "" : ProjectOperations.Text(config, "destDir");
+                        var cardOpen = new Button { Text = "Open" };
+                        cardOpen.Clicked += async (_, _) =>
+                        {
+                            try
+                            {
+                                if (destinationPath.Length == 0)
+                                {
+                                    ((MainPage)Host).ShowToast("No destination folder configured.", "warn");
+                                    return;
+                                }
+                                if (!Directory.Exists(destinationPath))
+                                {
+                                    ((MainPage)Host).ShowToast("Destination folder not found.", "warn");
+                                    return;
+                                }
+                                await global::Windows.System.Launcher.LaunchFolderPathAsync(Path.GetFullPath(destinationPath));
+                            }
+                            catch (Exception error) { ((MainPage)Host).ShowToast(error.Message, "fail"); }
+                        };
+                        cardOpen.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: run));
+                        cardButtons.Add(cardOpen);
+                    }
+                    cardButtons.Add(cardRemove);
+                    var actions = new HorizontalStackLayout
+                    {
+                        Spacing = 8,
+                        VerticalOptions = LayoutOptions.Center
+                    };
+                    foreach (var button in cardButtons)
+                        actions.Children.Add(button);
+                    var header = new Grid
+                    {
+                        ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)],
+                        RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)],
+                        ColumnSpacing = 12, RowSpacing = 10
+                    };
+                    header.Add(info);
+                    header.Add(actions, 1);
+                    void ArrangeHeader()
+                    {
+                        var wide = header.Width >= 480;
+                        Grid.SetRow(actions, wide ? 0 : 1);
+                        Grid.SetColumn(actions, wide ? 1 : 0);
+                        Grid.SetColumnSpan(actions, wide ? 1 : 2);
+                        Grid.SetColumnSpan(info, wide ? 1 : 2);
+                        actions.HorizontalOptions = wide ? LayoutOptions.End : LayoutOptions.Start;
+                    }
+                    header.SizeChanged += (_, _) => ArrangeHeader();
+                    ArrangeHeader();
+                    configCards.Children.Add(WorkspaceStyle.Section("", header));
+                }
             }
             edit.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: save));
-            refreshSelection = UpdateSelection;
+            refreshSelection = separate ? RenderCards : UpdateSelection;
             items.SelectedIndexChanged += (_, _) => UpdateSelection();
             category.SelectedIndexChanged += (_, _) =>
             {
@@ -222,16 +276,10 @@ public sealed class ProjectOperationsPage : WorkspaceView
             recent.SetBinding(IsVisibleProperty, new Binding(nameof(IsVisible), source: history));
             if (separate)
             {
-                edit.Text = "Edit";
-                remove.Text = "Delete";
                 add.Text = "+ New configuration";
                 add.Style = WorkspaceStyle.Get("PrimaryButton");
                 HeaderAction = add;
-                var commands = WorkspaceStyle.Actions(run, stop, edit, remove);
-                var toolbar = WorkspaceStyle.Toolbar(selector, commands, embedded: true);
-                var configuration = WorkspaceStyle.Section("", toolbar, details);
-                configuration.SetBinding(IsVisibleProperty, new Binding(nameof(IsVisible), source: items));
-                Content = WorkspaceStyle.Stack(configuration, result, recent);
+                Content = WorkspaceStyle.Stack(configCards, emptyState, result, recent);
             }
             else
             {
@@ -285,6 +333,41 @@ public sealed class ProjectOperationsPage : WorkspaceView
         remove.IsVisible = IsCollection && items.SelectedItem is not null;
         remove.IsEnabled = items.SelectedItem is not null;
         refreshSelection?.Invoke();
+    }
+
+    private async Task DeleteConfiguration(string id)
+    {
+        if (active is not null)
+            return;
+        var name = (items.ItemsSource as IEnumerable<Choice>)?.FirstOrDefault(choice => choice.Id == id)?.Name ?? "";
+        if (!await ShowAlertAsync("Delete configuration", $"Delete \"{name}\"? The history is kept.", "Delete", "Cancel"))
+            return;
+        try
+        {
+            var data = profile.ReadProjects();
+            var project = Project(data);
+            var collection = project[Current.Group] as JsonArray;
+            var target = collection?.OfType<JsonObject>().FirstOrDefault(item => ProjectOperations.Text(item, "id") == id);
+            if (target is null)
+                return;
+            collection!.Remove(target);
+            foreach (var deploy in (project["deploys"] as JsonArray ?? []).OfType<JsonObject>())
+            {
+                if (ProjectOperations.Text(deploy, "backupId") == id)
+                    deploy["backupId"] = "";
+                if (ProjectOperations.Text(deploy, "dbUpdateId") == id)
+                    deploy["dbUpdateId"] = "";
+                if (ProjectOperations.Text(deploy, "publishId") == id)
+                    deploy["publishId"] = "";
+            }
+            profile.SaveProjects(data);
+            RefreshItems();
+            ((MainPage)Host).ShowToast("Configuration deleted", "ok");
+            outcome.IsVisible = false;
+            output.Text = "";
+            (Host as MainPage)?.SyncAlerts();
+        }
+        catch (Exception error) { WorkspaceStyle.SetOutput(output, error.Message, failed: true); }
     }
 
     private void RefreshForm()
