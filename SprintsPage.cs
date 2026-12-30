@@ -23,7 +23,7 @@ public sealed class SprintsPage : WorkspaceView
         closeSprint.Style = WorkspaceStyle.Get("PrimaryButton");
         startSprint.Clicked += Start;
         closeSprint.Clicked += Close;
-        history = new VerticalStackLayout { Spacing = 8, Children = { new Label { Text = "Sprint history", FontAttributes = FontAttributes.Bold }, sprintCards } };
+        history = new VerticalStackLayout { Spacing = 8, Children = { sprintCards } };
         HeaderAction = new HorizontalStackLayout { Spacing = 8, Children = { startSprint, closeSprint } };
         Content = WorkspaceStyle.Stack(
             history);
