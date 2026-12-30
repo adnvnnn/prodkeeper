@@ -24,9 +24,6 @@ public partial class MainPage
                 return Section(name, Actions(HealthButtons(id, endpoint)));
             var samples = (data["checks"]?[checkId] as JsonArray ?? []).OfType<JsonObject>().ToArray();
             var result = samples.LastOrDefault();
-            var isHealthy = (bool?)result?["ok"] == true;
-            var lastCheck = result is not null && long.TryParse(Field(result, "t"), out var last) && last is > 0 and <= 253402300799999
-                ? DateTimeOffset.FromUnixTimeMilliseconds(last).ToLocalTime().ToString("g") : "";
             var metrics = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 10 };
             View Metric(string label, string value) =>
                 new VerticalStackLayout { Spacing = 3, Children = { Caption(label), new Label { Text = value, FontAttributes = FontAttributes.Bold } } };
@@ -71,13 +68,7 @@ public partial class MainPage
                     catch (Exception error) { ShowToast(error.Message, "fail"); }
                 }));
             actions.AddRange(HealthButtons(id, endpoint));
-            var statusText = result is null ? "Not checked" : isHealthy ? "Healthy" : "Check failed";
-            var summary = ResultLabel(result is null ? "cancel" : isHealthy ? "ok" : "fail",
-                lastCheck.Length == 0 ? statusText : $"{statusText} · Last checked {lastCheck}");
-            var url = Caption(target);
-            url.IsVisible = name != target;
-            url.LineBreakMode = LineBreakMode.CharacterWrap;
-            return Section(name, summary, url, Divider(), metrics, track, Actions(actions.ToArray()));
+            return Section(name, metrics, track, Actions(actions.ToArray()));
         }).ToArray();
         if (cards.Length > 0)
         {
