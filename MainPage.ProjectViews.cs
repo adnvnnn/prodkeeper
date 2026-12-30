@@ -19,7 +19,7 @@ public partial class MainPage
     private static string Field(JsonObject item, string key, string fallback = "") =>
         ProjectOperations.Text(item, key, fallback);
 
-    private Button ActionButton(string caption, Action action, string? style = null)
+    internal Button ActionButton(string caption, Action action, string? style = null)
     {
         var button = new Button { Text = caption };
         if (style is not null && Application.Current?.Resources.TryGetValue(style, out var resource) == true)

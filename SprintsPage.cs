@@ -60,20 +60,33 @@ public sealed class SprintsPage : WorkspaceView
             var state = sprint["closedAt"] is null ? "Active" : "Closed";
             var goal = ProjectOperations.Text(sprint, "goal");
             var text = $"{name}. {state}. {period}. {progress}\n{goal}";
-            var doneTasks = tasks.Where(task => ProjectOperations.Text(task, "status") == "done").ToArray();
-            var cardContent = new VerticalStackLayout { Spacing = 4 };
-            cardContent.Children.Add(new Label { Text = text, LineBreakMode = LineBreakMode.WordWrap });
-            if (doneTasks.Length > 0)
-            {
-                foreach (var task in doneTasks)
-                    cardContent.Children.Add(new Label { Text = $"  ✓ {ProjectOperations.Text(task, "title", ProjectOperations.Text(task, "name"))}", FontSize = 12, LineBreakMode = LineBreakMode.WordWrap });
-            }
-            else
-                cardContent.Children.Add(new Label { Text = "  No completed tasks.", FontSize = 12, FontAttributes = FontAttributes.Italic });
-            var card = WorkspaceStyle.Panel(cardContent, new Thickness(10, 8));
+            var card = WorkspaceStyle.Panel(new Label { Text = text, LineBreakMode = LineBreakMode.WordWrap }, new Thickness(10, 8));
+            var tap = new TapGestureRecognizer();
+            tap.Tapped += (_, _) => ShowSprintDetails(sprint);
+            card.GestureRecognizers.Add(tap);
             sprintCards.Children.Add(card);
         }
         history.IsVisible = sprintCards.Children.Count > 0;
+    }
+
+    private void ShowSprintDetails(JsonObject sprint)
+    {
+        var project = Project(profile.ReadProjects());
+        var sprintId = ProjectOperations.Text(sprint, "id");
+        var name = ProjectOperations.Text(sprint, "name");
+        var tasks = Items(project, "tasks").Where(task => ProjectOperations.Text(task, "sprintId") == sprintId).ToArray();
+        var done = tasks.Where(task => ProjectOperations.Text(task, "status") == "done").ToArray();
+        var content = new VerticalStackLayout { Spacing = 6 };
+        var doneLabel = new Label { Text = "Completed tasks", FontAttributes = FontAttributes.Bold };
+        content.Children.Add(doneLabel);
+        if (done.Length == 0)
+            content.Children.Add(new Label { Text = "No completed tasks.", FontAttributes = FontAttributes.Italic });
+        else
+            foreach (var task in done)
+                content.Children.Add(new Label { Text = $"• {ProjectOperations.Text(task, "title")}", LineBreakMode = LineBreakMode.WordWrap });
+        var allLabel = new Label { Text = $"Total tasks: {tasks.Length} · Completed: {done.Length}", FontSize = 12 };
+        content.Children.Add(allLabel);
+        ShowDialog(name, new ScrollView { Content = content, MaximumHeightRequest = 400 }, WorkspaceStyle.Actions(ActionButton("Close", CloseDialog)));
     }
 
     private void Start(object? sender, EventArgs e)

@@ -235,14 +235,14 @@ public partial class MainPage
         }
     }
 
-    private void ShowDialog(string title, params View[] controls)
+    internal void ShowDialog(string title, params View[] controls)
     {
         var width = controls.Contains(ProjectEditor) || controls.Contains(VaultEditor) ? 480
             : controls.FirstOrDefault() is VerticalStackLayout { Children: [Label, Entry] } ? 520 : 660;
         ShowDialog(title, width, controls);
     }
 
-    private void ShowDialog(string title, double maxWidth, params View[] controls)
+    internal void ShowDialog(string title, double maxWidth, params View[] controls)
     {
         finishConfirmation?.Invoke(false);
         if (pendingPrompt is not null)
@@ -289,7 +289,7 @@ public partial class MainPage
         };
     }
 
-    private void CloseDialog()
+    internal void CloseDialog()
     {
         finishConfirmation?.Invoke(false);
         CancelPendingView();

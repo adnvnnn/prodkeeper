@@ -21,6 +21,11 @@ public abstract class WorkspaceView(ContentPage host) : ContentView
         ((MainPage)Host).OpenEditor(title, cancel, content, FormError);
     }
 
+    protected void ShowDialog(string title, params View[] controls) => ((MainPage)Host).ShowDialog(title, controls);
+    protected void ShowDialog(string title, double maxWidth, params View[] controls) => ((MainPage)Host).ShowDialog(title, maxWidth, controls);
+    protected void CloseDialog() => ((MainPage)Host).CloseDialog();
+    protected Button ActionButton(string caption, Action action, string? style = null) => ((MainPage)Host).ActionButton(caption, action, style);
+
     protected void ShowError(Exception error)
     {
         FormError.Text = error.Message;
