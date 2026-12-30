@@ -24,8 +24,8 @@ public sealed class SprintsPage : WorkspaceView
         closeSprint.Clicked += Close;
         var history = WorkspaceStyle.Section("Sprint history", summary);
         history.SetBinding(IsVisibleProperty, new Binding(nameof(IsVisible), source: summary));
+        HeaderAction = new HorizontalStackLayout { Spacing = 8, Children = { startSprint, closeSprint } };
         Content = WorkspaceStyle.Stack(
-            WorkspaceStyle.Toolbar(currentSprint, WorkspaceStyle.Actions(startSprint, closeSprint)),
             history);
         Refresh();
     }
@@ -46,6 +46,7 @@ public sealed class SprintsPage : WorkspaceView
         startSprint.IsVisible = active is null;
         closeSprint.IsVisible = active is not null;
         currentSprint.Text = active is null ? "" : $"Active · {ProjectOperations.Text(active, "name")}";
+        currentSprint.IsVisible = active is not null;
         var lines = Items(project, "sprints").Reverse().Select(sprint =>
         {
             var name = ProjectOperations.Text(sprint, "name");
