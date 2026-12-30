@@ -8,7 +8,7 @@ public sealed class SprintsPage : WorkspaceView
 {
     private readonly EncryptedProfile profile;
     private readonly string projectId;
-    private readonly VerticalStackLayout sprintCards = new() { Spacing = 8 };
+    private readonly VerticalStackLayout sprintCards = new() { Spacing = 4 };
     private readonly View history;
 
     private readonly Button startSprint = new() { Text = "Start sprint" };
@@ -23,7 +23,7 @@ public sealed class SprintsPage : WorkspaceView
         closeSprint.Style = WorkspaceStyle.Get("PrimaryButton");
         startSprint.Clicked += Start;
         closeSprint.Clicked += Close;
-        history = new VerticalStackLayout { Spacing = 8, Children = { sprintCards } };
+        history = new VerticalStackLayout { Spacing = 4, Children = { sprintCards } };
         HeaderAction = new HorizontalStackLayout { Spacing = 8, Children = { startSprint, closeSprint } };
         Content = WorkspaceStyle.Stack(
             history);
@@ -60,7 +60,7 @@ public sealed class SprintsPage : WorkspaceView
             var state = sprint["closedAt"] is null ? "Active" : "Closed";
             var goal = ProjectOperations.Text(sprint, "goal");
             var text = $"{name} · {state} · {period} · {progress}\n{goal}";
-            var card = WorkspaceStyle.Panel(new Label { Text = text, LineBreakMode = LineBreakMode.WordWrap }, new Thickness(12));
+            var card = WorkspaceStyle.Panel(new Label { Text = text, LineBreakMode = LineBreakMode.WordWrap, FontSize = 13 }, new Thickness(8, 6));
             sprintCards.Children.Add(card);
         }
         history.IsVisible = sprintCards.Children.Count > 0;
