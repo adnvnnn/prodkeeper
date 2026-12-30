@@ -13,8 +13,6 @@ public partial class MainPage
         headerAction = ActionButton("+ New health check", () => EditHealthCheck(id), "PrimaryButton");
         var data = project.Root;
         var sections = Stack();
-        var healthy = 0;
-        var failed = 0;
         var cards = environments.Select(endpoint =>
         {
             var checkId = Field(endpoint, "id");
@@ -27,8 +25,6 @@ public partial class MainPage
             var samples = (data["checks"]?[checkId] as JsonArray ?? []).OfType<JsonObject>().ToArray();
             var result = samples.LastOrDefault();
             var isHealthy = (bool?)result?["ok"] == true;
-            if (isHealthy) healthy++;
-            else if (result is not null) failed++;
             var lastCheck = result is not null && long.TryParse(Field(result, "t"), out var last) && last is > 0 and <= 253402300799999
                 ? DateTimeOffset.FromUnixTimeMilliseconds(last).ToLocalTime().ToString("g") : "";
             var metrics = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 10 };
@@ -83,11 +79,8 @@ public partial class MainPage
             url.LineBreakMode = LineBreakMode.CharacterWrap;
             return Section(name, summary, url, Divider(), metrics, track, Actions(actions.ToArray()));
         }).ToArray();
-        var totals = Actions(ResultLabel("ok", $"{healthy} healthy"), ResultLabel("fail", $"{failed} failed"),
-            ResultLabel("cancel", $"{cards.Length - healthy - failed} unchecked"));
         if (cards.Length > 0)
         {
-            sections.Add(totals);
             sections.Add(AdaptiveGrid(cards, 550));
         }
         var history = new VerticalStackLayout { Spacing = 0 };
