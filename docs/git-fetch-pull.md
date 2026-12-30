@@ -1,0 +1,1 @@
+# Checking Git fetch and pull\n\n1. On `main`, run **Fetch**. Verify that the remote test branch appears and the working files stay unchanged.\n2. After the pull request is merged, fetch again. Check that `main` is behind its upstream.\n3. Run **Pull** on `main`. Verify that `docs/git-fetch-pull.md` appears locally and the branch is up to date.\n
