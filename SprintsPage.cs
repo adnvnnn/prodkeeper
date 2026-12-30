@@ -8,8 +8,9 @@ public sealed class SprintsPage : WorkspaceView
 {
     private readonly EncryptedProfile profile;
     private readonly string projectId;
-    private readonly VerticalStackLayout sprintCards = new() { Spacing = 8 };
+    private readonly VerticalStackLayout sprintCards = new() { Spacing = 6 };
     private readonly View history;
+    private readonly Label historyLabel = new() { Text = "Sprint history", FontAttributes = FontAttributes.Bold };
 
     private readonly Button startSprint = new() { Text = "Start sprint" };
     private readonly Button closeSprint = new() { Text = "Close sprint" };
@@ -23,7 +24,7 @@ public sealed class SprintsPage : WorkspaceView
         closeSprint.Style = WorkspaceStyle.Get("PrimaryButton");
         startSprint.Clicked += Start;
         closeSprint.Clicked += Close;
-        history = new VerticalStackLayout { Spacing = 8, Children = { sprintCards } };
+        history = new VerticalStackLayout { Spacing = 8, Children = { historyLabel, sprintCards } };
         HeaderAction = new HorizontalStackLayout { Spacing = 8, Children = { startSprint, closeSprint } };
         Content = WorkspaceStyle.Stack(
             history);
@@ -58,12 +59,41 @@ public sealed class SprintsPage : WorkspaceView
                 ? $"{ProjectOperations.Text(stats, "done")}/{ProjectOperations.Text(stats, "total")} completed"
                 : $"{tasks.Count(task => ProjectOperations.Text(task, "status") == "done")}/{tasks.Length} completed";
             var state = sprint["closedAt"] is null ? "Active" : "Closed";
-            var goal = ProjectOperations.Text(sprint, "goal");
-            var text = $"{name}. {state}. {period}. {progress}\n{goal}";
-            var card = WorkspaceStyle.Panel(new Label { Text = text, LineBreakMode = LineBreakMode.WordWrap }, new Thickness(12));
-            var tap = new TapGestureRecognizer();
-            tap.Tapped += (_, _) => ShowSprintDetails(sprint);
-            card.GestureRecognizers.Add(tap);
+            var title = new Label
+            {
+                Text = name,
+                FontAttributes = FontAttributes.Bold,
+                LineBreakMode = LineBreakMode.TailTruncation,
+                VerticalOptions = LayoutOptions.Center
+            };
+            var status = WorkspaceStyle.Caption(state, 12);
+            WorkspaceStyle.ApplyStatusColor(status, Label.TextColorProperty, state == "Active" ? "running" : "cancel");
+            var summary = WorkspaceStyle.Caption($"{period}  ·  {progress}", 12);
+            summary.LineBreakMode = LineBreakMode.TailTruncation;
+            var row = new Grid
+            {
+                ColumnDefinitions =
+                {
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Auto),
+                    new ColumnDefinition(GridLength.Auto)
+                },
+                RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto) },
+                RowSpacing = 2,
+                ColumnSpacing = 6,
+                Children = { title, status, summary }
+            };
+            Grid.SetColumn(status, 1);
+            Grid.SetRow(summary, 1);
+            Grid.SetColumnSpan(summary, 3);
+            var details = ActionButton("Details", () => ShowSprintDetails(sprint), "NavButton");
+            details.FontSize = 12;
+            details.Padding = new Thickness(8, 4);
+            details.MinimumHeightRequest = 30;
+            details.HeightRequest = 30;
+            row.Children.Add(details);
+            Grid.SetColumn(details, 2);
+            var card = WorkspaceStyle.Panel(row, new Thickness(10, 8));
             sprintCards.Children.Add(card);
         }
         history.IsVisible = sprintCards.Children.Count > 0;
