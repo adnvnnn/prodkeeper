@@ -6,7 +6,7 @@ namespace ProdKeeper;
 
 public partial class MainPage
 {
-    private View? LiveStatus(JsonObject project, out Button? headerAction)
+    private View? LiveStatus(JsonObject project, out View? headerAction)
     {
         var id = Field(project, "id");
         var environments = Records(project, "envs").ToArray();
@@ -60,6 +60,13 @@ public partial class MainPage
                 finally { check.Text = "Check now"; check.IsEnabled = true; }
             };
             var actions = new List<View> { check };
+            if (samples.Length > 0)
+            {
+                var historyButton = ActionButton("History", () => ShowDialog($"{name} history",
+                    new ScrollView { Content = track, MaximumHeightRequest = 420 },
+                    Actions(ActionButton("Close", CloseDialog))));
+                actions.Add(historyButton);
+            }
             if (Uri.TryCreate(Field(endpoint, "url"), UriKind.Absolute, out var address) &&
                 address.Scheme is "http" or "https" && address.UserInfo.Length == 0)
                 actions.Add(ActionButton("Open site", async () =>
@@ -68,18 +75,24 @@ public partial class MainPage
                     catch (Exception error) { ShowToast(error.Message, "fail"); }
                 }));
             actions.AddRange(HealthButtons(id, endpoint));
-            return Section(name, metrics, track, Actions(actions.ToArray()));
+            return Section(name, metrics, Actions(actions.ToArray()));
         }).ToArray();
         if (cards.Length > 0)
         {
             sections.Add(AdaptiveGrid(cards, 550));
         }
         var history = new VerticalStackLayout { Spacing = 0 };
-        foreach (var row in Records(data.AsObject(), "history")
-            .Where(row => Field(row, "projectId") == id && Field(row, "kind") == "health").Take(15))
+        var recentOperations = Records(data.AsObject(), "history")
+            .Where(row => Field(row, "projectId") == id && Field(row, "kind") == "health").Take(15).ToArray();
+        foreach (var row in recentOperations)
             AddOperationRow(history, row);
         if (history.Children.Count > 0)
-            sections.Add(Section("Recent operations", history));
+        {
+            var recent = ActionButton("History", () => ShowDialog("Recent operations",
+                new ScrollView { Content = history, MaximumHeightRequest = 520 },
+                Actions(ActionButton("Close", CloseDialog))), "NavButton");
+            headerAction = new HorizontalStackLayout { Spacing = 4, Children = { headerAction, recent } };
+        }
         return sections.Children.Count == 0 ? null : sections;
     }
 

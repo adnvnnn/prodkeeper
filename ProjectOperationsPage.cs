@@ -50,6 +50,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
     private readonly Layout form;
     private readonly Label output = new() { FontFamily = "Consolas" };
     private readonly VerticalStackLayout history = new() { Spacing = 0 };
+    private readonly Button recentButton = new() { Text = "History", Style = WorkspaceStyle.Get("NavButton"), IsVisible = false };
     private readonly Label outcome = new() { FontFamily = "Consolas", IsVisible = false };
     private readonly Button save = new() { Text = "Save" };
     private readonly Button run = new() { Text = "Run" };
@@ -127,6 +128,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
             };
             var edit = CommandButton("Configure", () => Configure(false));
             var separate = operationKind is "publish";
+            recentButton.Clicked += (_, _) => ShowRecentOperations();
 
             var result = WorkspaceStyle.Stack(WorkspaceStyle.Output(output), outcome);
             var tabs = availableOperations.Select((operation, index) =>
@@ -266,24 +268,23 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 result.IsVisible = !IsProjectCommand();
             };
             stop.IsVisible = false;
-            var recent = WorkspaceStyle.Section("Recent operations", history);
-            recent.SetBinding(IsVisibleProperty, new Binding(nameof(IsVisible), source: history));
             if (separate)
             {
                 add.Text = "+ New configuration";
                 add.Style = WorkspaceStyle.Get("PrimaryButton");
-                HeaderAction = add;
-                Content = WorkspaceStyle.Stack(configCards, emptyState, result, recent);
+                HeaderAction = new HorizontalStackLayout { Spacing = 4, Children = { add, recentButton } };
+                Content = WorkspaceStyle.Stack(configCards, emptyState, result);
             }
             else
             {
+                HeaderAction = recentButton;
                 var navigation = WorkspaceStyle.Tabs(tabs);
                 var divider = WorkspaceStyle.Divider();
                 divider.IsVisible = navigation.IsVisible;
                 Content = WorkspaceStyle.Stack(
                     title,
                     WorkspaceStyle.Section("", navigation, divider, selector,
-                        WorkspaceStyle.Actions(run, stop, edit, add, remove)), result, recent);
+                        WorkspaceStyle.Actions(run, stop, edit, add, remove)), result);
             }
         }
         category.SelectedIndex = Array.FindIndex(availableOperations, operation => operation.Kind == operationKind);
@@ -924,7 +925,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         while (log.Count > 20000)
             log.RemoveAt(0);
         profile.SaveProjects(data);
-        if (history.Parent is not null) RefreshHistory();
+        RefreshHistory();
     }
 
     internal void RefreshHistory()
@@ -940,6 +941,16 @@ public sealed class ProjectOperationsPage : WorkspaceView
         history.IsVisible = rows.Length > 0;
         foreach (var item in rows)
             ((MainPage)Host).AddOperationRow(history, item);
+        recentButton.Text = "History";
+        recentButton.IsVisible = rows.Length > 0;
+    }
+
+    private void ShowRecentOperations()
+    {
+        if (history.Children.Count == 0)
+            return;
+        ShowDialog("Recent operations", new ScrollView { Content = history, MaximumHeightRequest = 520 },
+            WorkspaceStyle.Actions(ActionButton("Close", CloseDialog)));
     }
 
     private sealed record Operation(string Label, string Kind, string Group, string[] Fields);
