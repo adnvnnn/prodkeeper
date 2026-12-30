@@ -208,7 +208,7 @@ public partial class MainPage
         await ShowAlertAsync("Could not open folder", "Check the local repository path in Edit project.", "OK");
     }
 
-    private void SetSectionContent(View? content, Button? headerAction = null)
+    private void SetSectionContent(View? content, View? headerAction = null)
     {
         if (SectionContent.Content is WorkspaceView previous)
             previous.Deactivate();
@@ -222,6 +222,8 @@ public partial class MainPage
     {
         if (Projects.SelectedItem is not Choice project)
             return;
+        if (destination == "ci")
+            destination = "overview";
         CancelPendingView();
         projectTab = destination;
         Remember(new Visit("Project", project.Id, destination, operationKind, selectedConfig, ListMode: taskList));
@@ -236,7 +238,7 @@ public partial class MainPage
 
         var selectedProject = destination is "git" or "status" ? Find(data ?? profile.ReadProjects(), "projects", project) : null;
         var repo = selectedProject is null ? "" : Field(selectedProject, "repoPath");
-        Button? headerAction = null;
+        View? headerAction = null;
         if (destination == "git" && repo.Length == 0)
             headerAction = ActionButton("Set path", ShowProjectEditor, "PrimaryButton");
         SetSectionContent(destination switch
@@ -246,7 +248,7 @@ public partial class MainPage
             "sprints" => new SprintsPage(this, profile, project.Id),
             "git" when repo.Length == 0 => null,
             "git" => new GitPage(this, repo),
-            "release" or "ci" => new GitHubPage(this, profile, project.Id, destination == "release"),
+            "release" => new GitHubPage(this, profile, project.Id, releases: true),
             "settings" => new ProjectOperationsPage(this, profile, project.Id, operationKind ?? "run", "project-settings"),
             "db" => new ProjectOperationsPage(this, profile, project.Id, operationKind ?? "dbupdate", "database", selectedConfig: selectedConfig),
             "publish" => new ProjectOperationsPage(this, profile, project.Id, destination, selectedConfig: selectedConfig),
