@@ -8,7 +8,8 @@ public sealed class SprintsPage : WorkspaceView
 {
     private readonly EncryptedProfile profile;
     private readonly string projectId;
-    private readonly Label summary = new();
+    private readonly VerticalStackLayout sprintCards = new() { Spacing = 8 };
+    private readonly View history;
 
     private readonly Button startSprint = new() { Text = "Start sprint" };
     private readonly Button closeSprint = new() { Text = "Close sprint" };
@@ -22,8 +23,7 @@ public sealed class SprintsPage : WorkspaceView
         closeSprint.Style = WorkspaceStyle.Get("PrimaryButton");
         startSprint.Clicked += Start;
         closeSprint.Clicked += Close;
-        var history = WorkspaceStyle.Section("Sprint history", summary);
-        history.SetBinding(IsVisibleProperty, new Binding(nameof(IsVisible), source: summary));
+        history = WorkspaceStyle.Section("Sprint history", sprintCards);
         HeaderAction = new HorizontalStackLayout { Spacing = 8, Children = { startSprint, closeSprint } };
         Content = WorkspaceStyle.Stack(
             history);
@@ -47,7 +47,8 @@ public sealed class SprintsPage : WorkspaceView
         closeSprint.IsVisible = active is not null;
         currentSprint.Text = active is null ? "" : $"Active · {ProjectOperations.Text(active, "name")}";
         currentSprint.IsVisible = active is not null;
-        var lines = Items(project, "sprints").Reverse().Select(sprint =>
+        sprintCards.Children.Clear();
+        foreach (var sprint in Items(project, "sprints").Reverse())
         {
             var name = ProjectOperations.Text(sprint, "name");
             var period = $"{ProjectOperations.Text(sprint, "start")} to {ProjectOperations.Text(sprint, "end")}";
@@ -57,10 +58,12 @@ public sealed class SprintsPage : WorkspaceView
                 ? $"{ProjectOperations.Text(stats, "done")}/{ProjectOperations.Text(stats, "total")} completed"
                 : $"{tasks.Count(task => ProjectOperations.Text(task, "status") == "done")}/{tasks.Length} completed";
             var state = sprint["closedAt"] is null ? "Active" : "Closed";
-            return $"{name} · {state} · {period} · {progress}\n{ProjectOperations.Text(sprint, "goal")}";
-        });
-        summary.Text = string.Join("\n\n", lines);
-        summary.IsVisible = summary.Text.Length > 0;
+            var goal = ProjectOperations.Text(sprint, "goal");
+            var text = $"{name} · {state} · {period} · {progress}\n{goal}";
+            var card = WorkspaceStyle.Panel(new Label { Text = text, LineBreakMode = LineBreakMode.WordWrap }, new Thickness(12));
+            sprintCards.Children.Add(card);
+        }
+        history.IsVisible = sprintCards.Children.Count > 0;
     }
 
     private void Start(object? sender, EventArgs e)
