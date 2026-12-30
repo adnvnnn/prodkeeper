@@ -14,6 +14,10 @@ public partial class MainPage
     private IReadOnlyList<AlertItem> currentAlerts = [];
     private readonly HashSet<string> seenAlerts = [];
     private CancellationTokenSource? toastToken;
+    private readonly Dictionary<string, GitAlertStatus> gitAlertStatus = new();
+    private long gitAlertCheckedAt;
+    private bool gitAlertsRefreshing;
+    private CancellationTokenSource? gitAlertToken;
 
     private void InitializeNotifications()
     {
@@ -35,6 +39,9 @@ public partial class MainPage
         toastToken?.Cancel();
         toastToken?.Dispose();
         toastToken = null;
+        gitAlertToken?.Cancel();
+        gitAlertToken?.Dispose();
+        gitAlertToken = null;
         tray?.Dispose();
         tray = null;
     }
@@ -60,7 +67,7 @@ public partial class MainPage
         try
         {
             var document = profile.ReadProjects();
-            var alerts = AlertCenter.Build(document, profile.ReadVault());
+            var alerts = AlertCenter.Build(document, profile.ReadVault(), gitAlertStatus);
             currentAlerts = alerts;
             var critical = alerts.Where(alert => alert.Severity == "bad").ToArray();
             tray?.SetStatus(critical.Length, alerts.Count - critical.Length);
@@ -75,6 +82,7 @@ public partial class MainPage
             lastAlertCheck = Environment.TickCount64;
             var isFirst = first || !alertsInitialized;
             alertsInitialized = true;
+            RefreshGitAlerts(first);
             if (fresh.Length == 0)
                 return;
             var settings = document["settings"] as JsonObject;
@@ -102,6 +110,72 @@ public partial class MainPage
     }
 
     private static string AlertKey(AlertItem alert) => $"{alert.ProjectId}|{alert.Text}";
+
+    // Git status is read in the background; SyncAlerts uses the last known state and rebuilds when it changes.
+    internal void RefreshGitAlerts(bool force = false)
+    {
+        if (!profile.IsUnlocked || gitAlertsRefreshing)
+            return;
+        var wait = force ? 2000 : 15000;
+        if (Environment.TickCount64 - gitAlertCheckedAt < wait)
+            return;
+        var repos = Records(profile.ReadProjects(), "projects")
+            .Select(project => (Id: Field(project, "id"), Path: Field(project, "repoPath")))
+            .Where(item => item.Path.Length > 0)
+            .ToArray();
+        gitAlertsRefreshing = true;
+        var token = new CancellationTokenSource();
+        gitAlertToken = token;
+        _ = Task.Run(async () =>
+        {
+            var next = new Dictionary<string, GitAlertStatus>();
+            foreach (var (id, path) in repos)
+            {
+                if (token.IsCancellationRequested)
+                    break;
+                try
+                {
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token.Token);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(20));
+                    var repo = await GitRepository.Read(path, timeout.Token);
+                    next[id] = new(repo.Changes, repo.Ahead, repo.Behind, repo.Branch, "");
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (Exception error)
+                {
+                    var message = error.Message.Replace('\r', ' ').Replace('\n', ' ').Trim();
+                    if (message.Contains("not a git repository", StringComparison.OrdinalIgnoreCase))
+                        message = "This folder is not a git repository";
+                    else if (error is DirectoryNotFoundException)
+                        message = "Repository path not found";
+                    next[id] = new(0, 0, 0, "", message.Length > 0 ? message : "Git failed");
+                }
+            }
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                gitAlertsRefreshing = false;
+                if (gitAlertToken == token)
+                    gitAlertToken = null;
+                var cancelled = token.IsCancellationRequested;
+                token.Dispose();
+                if (cancelled || !profile.IsUnlocked)
+                    return;
+                var changed = gitAlertStatus.Count != next.Count ||
+                    next.Any(item => !gitAlertStatus.TryGetValue(item.Key, out var old) || old != item.Value);
+                gitAlertStatus.Clear();
+                foreach (var item in next)
+                    gitAlertStatus[item.Key] = item.Value;
+                gitAlertCheckedAt = Environment.TickCount64;
+                alertRevision = -1;
+                SyncAlerts(force: true);
+                if (changed && AlertMenuLayer.IsVisible)
+                    RenderAlertMenu();
+            });
+        });
+    }
 
     private void UpdateAlertsButton()
     {
@@ -135,10 +209,15 @@ public partial class MainPage
         SyncAlerts(force: true);
         if (currentAlerts.Count == 0)
             return;
+        RenderAlertMenu();
+        AlertMenuLayer.IsVisible = true;
+    }
+
+    private void RenderAlertMenu()
+    {
         AlertMenuBody.Children.Clear();
         foreach (var alert in currentAlerts)
             AlertMenuBody.Children.Add(AlertRow(alert));
-        AlertMenuLayer.IsVisible = true;
     }
 
     private void OnAlertMenuDismiss(object? sender, TappedEventArgs e) => CloseAlertMenu();

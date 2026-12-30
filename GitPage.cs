@@ -681,6 +681,8 @@ public sealed partial class GitPage : WorkspaceView
             foreach (var button in actions)
                 button.IsEnabled = true;
             UpdateActions();
+            if (IsLoaded && Host is MainPage page)
+                page.RefreshGitAlerts(force: true);
         }
     }
 }

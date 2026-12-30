@@ -19,6 +19,8 @@ internal sealed class TrayService : IDisposable
     private const uint MF_STRING = 0x0, MF_SEPARATOR = 0x800;
     private const uint TPM_RIGHTBUTTON = 0x2, TPM_RETURNCMD = 0x100;
     private const uint SW_RESTORE = 9;
+    private const uint IMAGE_ICON = 1, LR_LOADFROMFILE = 0x10;
+    private const int SM_CXSMICON = 49;
 
     private readonly Action open, lockApp, quit;
     private readonly WndProcDelegate procedure;
@@ -54,9 +56,9 @@ internal sealed class TrayService : IDisposable
             taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
             icons =
             [
-                CreateDotIcon(0x3E, 0xCF, 0x8E),
-                CreateDotIcon(0xE8, 0xA2, 0x3A),
-                CreateDotIcon(0xF0, 0x52, 0x5F)
+                CreateStatusIcon(0x3E, 0xCF, 0x8E),
+                CreateStatusIcon(0xE8, 0xA2, 0x3A),
+                CreateStatusIcon(0xF0, 0x52, 0x5F)
             ];
             if (icons.Any(icon => icon == IntPtr.Zero))
                 throw new InvalidOperationException("The tray icons could not be created.");
@@ -195,6 +197,99 @@ internal sealed class TrayService : IDisposable
         }
     }
 
+    private static IntPtr CreateStatusIcon(byte red, byte green, byte blue)
+    {
+        var size = Math.Clamp(GetSystemMetrics(SM_CXSMICON), 16, 64);
+        var pixels = new byte[size * size * 4];
+        if (!TryLoadAppIcon(pixels, size))
+            return CreateDotIcon(red, green, blue);
+        DrawStatusBadge(pixels, size, red, green, blue);
+        return CreateIconFromPixels(pixels, size);
+    }
+
+    private static bool TryLoadAppIcon(byte[] pixels, int size)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "appicon.ico");
+        if (!File.Exists(path))
+            return false;
+        var source = LoadImageW(IntPtr.Zero, path, IMAGE_ICON, size, size, LR_LOADFROMFILE);
+        if (source == IntPtr.Zero)
+            return false;
+        try
+        {
+            if (!GetIconInfo(source, out var info))
+                return false;
+            try
+            {
+                if (info.hbmColor == IntPtr.Zero)
+                    return false;
+                var header = new BITMAPINFO
+                {
+                    bmiHeader = new BITMAPINFOHEADER
+                    {
+                        biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>(),
+                        biWidth = size,
+                        biHeight = -size,
+                        biPlanes = 1,
+                        biBitCount = 32,
+                        biCompression = 0
+                    }
+                };
+                var screen = GetDC(IntPtr.Zero);
+                var copied = GetDIBits(screen, info.hbmColor, 0, (uint)size, pixels, ref header, 0);
+                ReleaseDC(IntPtr.Zero, screen);
+                return copied != 0;
+            }
+            finally
+            {
+                if (info.hbmColor != IntPtr.Zero)
+                    DeleteObject(info.hbmColor);
+                if (info.hbmMask != IntPtr.Zero)
+                    DeleteObject(info.hbmMask);
+            }
+        }
+        finally
+        {
+            DestroyIcon(source);
+        }
+    }
+
+    private static void DrawStatusBadge(byte[] pixels, int size, byte red, byte green, byte blue)
+    {
+        var outer = size * 0.235f;
+        var inner = size * 0.156f;
+        var cx = size - outer - 0.5f;
+        var cy = size - outer - 0.5f;
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                var dx = x - cx;
+                var dy = y - cy;
+                var distance = MathF.Sqrt(dx * dx + dy * dy);
+                if (distance >= outer + 0.5f)
+                    continue;
+                var cover = Math.Clamp(outer + 0.5f - distance, 0f, 1f);
+                var cap = Math.Clamp(inner - distance, 0f, 1f);
+                var sr = red * cap + 255f * (1f - cap);
+                var sg = green * cap + 255f * (1f - cap);
+                var sb = blue * cap + 255f * (1f - cap);
+                var offset = (y * size + x) * 4;
+                var da = pixels[offset + 3] / 255f;
+                var outA = cover + da * (1f - cover);
+                if (outA <= 0f)
+                    continue;
+                pixels[offset] = Mix(sb, pixels[offset], da, cover, outA);
+                pixels[offset + 1] = Mix(sg, pixels[offset + 1], da, cover, outA);
+                pixels[offset + 2] = Mix(sr, pixels[offset + 2], da, cover, outA);
+                pixels[offset + 3] = (byte)MathF.Round(outA * 255f);
+            }
+        }
+    }
+
+    private static byte Mix(float source, byte target, float da, float sa, float outA) =>
+        (byte)Math.Clamp(MathF.Round((source * sa + target * da * (1f - sa)) / outA), 0f, 255f);
+
     private static IntPtr CreateDotIcon(byte red, byte green, byte blue)
     {
         const int size = 16;
@@ -215,6 +310,11 @@ internal sealed class TrayService : IDisposable
                 pixels[offset + 3] = 255;
             }
         }
+        return CreateIconFromPixels(pixels, size);
+    }
+
+    private static IntPtr CreateIconFromPixels(byte[] pixels, int size)
+    {
         var header = new BITMAPINFO
         {
             bmiHeader = new BITMAPINFOHEADER
@@ -385,6 +485,19 @@ internal sealed class TrayService : IDisposable
 
     [DllImport("gdi32.dll")]
     private static extern IntPtr CreateBitmap(int width, int height, uint planes, uint bitsPerPixel, byte[] bits);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr LoadImageW(IntPtr instance, string name, uint type, int width, int height, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetIconInfo(IntPtr icon, out ICONINFO info);
+
+    [DllImport("gdi32.dll")]
+    private static extern int GetDIBits(IntPtr deviceContext, IntPtr bitmap, uint start, uint lines,
+        byte[] pixels, ref BITMAPINFO info, uint usage);
 
     [DllImport("user32.dll")]
     private static extern IntPtr CreateIconIndirect(ref ICONINFO info);

@@ -83,6 +83,8 @@ public partial class MainPage : ContentPage
         {
             StopHealthTimer();
             currentAlerts = [];
+            gitAlertStatus.Clear();
+            gitAlertCheckedAt = 0;
             UpdateAlertsButton();
         }
     }

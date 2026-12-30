@@ -5,9 +5,12 @@ namespace ProdKeeper.Core;
 
 public sealed record AlertItem(string ProjectId, string ProjectName, string Severity, string Text, string Target, string RefId = "");
 
+public sealed record GitAlertStatus(int Changes, int Ahead, int Behind, string Branch, string Error);
+
 public static class AlertCenter
 {
-    public static IReadOnlyList<AlertItem> Build(JsonObject data, JsonObject vault)
+    public static IReadOnlyList<AlertItem> Build(JsonObject data, JsonObject vault,
+        IReadOnlyDictionary<string, GitAlertStatus>? git = null)
     {
         var alerts = new List<AlertItem>();
         var settings = data["settings"] as JsonObject;
@@ -39,6 +42,22 @@ public static class AlertCenter
             var projectId = ProjectOperations.Text(project, "id");
             var projectName = ProjectOperations.Text(project, "name", "Project");
             void Add(string severity, string text, string target) => alerts.Add(new(projectId, projectName, severity, text, target));
+
+            if (git is not null && ProjectOperations.Text(project, "repoPath").Length > 0 &&
+                git.TryGetValue(projectId, out var repo))
+            {
+                if (repo.Error.Length > 0)
+                    Add("warn", "git repository: " + repo.Error, "git");
+                else
+                {
+                    if (repo.Changes > 0)
+                        Add("warn", $"{repo.Changes} changed files not committed", "git");
+                    if (repo.Ahead > 0)
+                        Add("warn", $"{repo.Ahead} unpushed commits on {repo.Branch}", "git");
+                    if (repo.Behind > 0)
+                        Add("warn", $"{repo.Behind} new commits on the remote (pull needed)", "git");
+                }
+            }
 
             foreach (var (_, sprint) in activeSprints.Where(item => ProjectOperations.Text(item.Project, "id") == projectId))
             {

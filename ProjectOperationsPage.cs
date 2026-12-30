@@ -237,7 +237,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
                     {
                         ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)],
                         RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)],
-                        ColumnSpacing = 12, RowSpacing = 10
+                        ColumnSpacing = 12
                     };
                     header.Add(info);
                     header.Add(actions, 1);
@@ -248,6 +248,8 @@ public sealed class ProjectOperationsPage : WorkspaceView
                         Grid.SetColumn(actions, wide ? 1 : 0);
                         Grid.SetColumnSpan(actions, wide ? 1 : 2);
                         Grid.SetColumnSpan(info, wide ? 1 : 2);
+                        // An unused second row still adds RowSpacing, which pushes the card content off center.
+                        header.RowSpacing = wide ? 0 : 10;
                         actions.HorizontalOptions = wide ? LayoutOptions.End : LayoutOptions.Start;
                     }
                     header.SizeChanged += (_, _) => ArrangeHeader();
