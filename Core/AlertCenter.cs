@@ -75,16 +75,8 @@ public static class AlertCenter
                 ProjectOperations.Text(entry, "refId") == refId &&
                 ProjectOperations.Text(entry, "status") != "running");
 
-            foreach (var deploy in Items(project, "deploys"))
-            {
-                var run = LastRun("deploy", ProjectOperations.Text(deploy, "id"));
-                if (run is not null && ProjectOperations.Text(run, "status") == "fail")
-                    Add("bad", $"The last deploy \"{ProjectOperations.Text(deploy, "name")}\" failed", "deploy");
-            }
             foreach (var op in Items(project, "ops"))
             {
-                if (ProjectOperations.Text(op, "deployId").Length > 0)
-                    continue;
                 var isDatabase = ProjectOperations.Text(op, "type") == "db";
                 var opDatabase = ProjectOperations.Text(op, "dbId");
                 if (isDatabase && opDatabase.Length > 0 && !databases.Contains(opDatabase))
@@ -94,36 +86,6 @@ public static class AlertCenter
                     alerts.Add(new(projectId, projectName, "bad",
                         $"The last {(isDatabase ? "database update" : "publish")} \"{ProjectOperations.Text(op, "name")}\" failed",
                         isDatabase ? "db" : "publish", ProjectOperations.Text(op, "id")));
-            }
-            foreach (var backup in Items(project, "backups"))
-            {
-                var backupId = ProjectOperations.Text(backup, "id");
-                var name = ProjectOperations.Text(backup, "name");
-                var isDatabaseBackup = ProjectOperations.Text(backup, "type") == "database";
-                if (isDatabaseBackup && !databases.Contains(ProjectOperations.Text(backup, "dbId")))
-                    continue;
-                var target = isDatabaseBackup ? "db" : "backup";
-                var run = LastRun("backup", backupId);
-                if (run is not null && ProjectOperations.Text(run, "status") == "fail")
-                {
-                    Add("bad", $"The last backup \"{name}\" failed", target);
-                    continue;
-                }
-                var successful = history.FirstOrDefault(entry =>
-                    ProjectOperations.Text(entry, "projectId") == projectId &&
-                    ProjectOperations.Text(entry, "kind") == "backup" &&
-                    ProjectOperations.Text(entry, "refId") == backupId &&
-                    ProjectOperations.Text(entry, "status") == "ok");
-                if (successful is null)
-                {
-                    Add("warn", $"No successful backup of \"{name}\" yet", target);
-                    continue;
-                }
-                var everyHours = (int?)backup["everyHours"] ?? 0;
-                var maxAgeHours = everyHours > 0 ? everyHours * 2 : 24 * 7;
-                if (long.TryParse(ProjectOperations.Text(successful, "start"), out var started) && started > 0 &&
-                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - started > maxAgeHours * 3_600_000L)
-                    Add("warn", $"Backup \"{name}\" is stale ({Ago(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - started)})", target);
             }
             foreach (var endpoint in Items(project, "envs"))
             {

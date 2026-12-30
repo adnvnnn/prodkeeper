@@ -735,17 +735,6 @@ public partial class MainPage : ContentPage
             var changed = false;
             foreach (var project in Records(data, "projects"))
             {
-                var removedBackups = new HashSet<string>();
-                if (project["backups"] is JsonArray backups)
-                {
-                    foreach (var backup in backups.OfType<JsonObject>()
-                        .Where(entry => Field(entry, "type") == "database" && !valid.Contains(Field(entry, "dbId"))).ToArray())
-                    {
-                        removedBackups.Add(Field(backup, "id"));
-                        backups.Remove(backup);
-                        changed = true;
-                    }
-                }
                 var removedOps = new HashSet<string>();
                 if (project["ops"] is JsonArray ops)
                 {
@@ -754,19 +743,6 @@ public partial class MainPage : ContentPage
                     {
                         removedOps.Add(Field(op, "id"));
                         ops.Remove(op);
-                        changed = true;
-                    }
-                }
-                foreach (var deploy in Records(project, "deploys"))
-                {
-                    if (removedBackups.Contains(Field(deploy, "backupId")))
-                    {
-                        deploy["backupId"] = "";
-                        changed = true;
-                    }
-                    if (removedOps.Contains(Field(deploy, "dbUpdateId")))
-                    {
-                        deploy["dbUpdateId"] = "";
                         changed = true;
                     }
                 }
@@ -785,17 +761,6 @@ public partial class MainPage : ContentPage
             var changed = false;
             foreach (var project in Records(data, "projects"))
             {
-                var removedBackups = new HashSet<string>();
-                if (project["backups"] is JsonArray backups)
-                {
-                    foreach (var backup in backups.OfType<JsonObject>()
-                        .Where(entry => Field(entry, "type") == "database" && Field(entry, "dbId") == databaseId).ToArray())
-                    {
-                        removedBackups.Add(Field(backup, "id"));
-                        backups.Remove(backup);
-                        changed = true;
-                    }
-                }
                 var removedOps = new HashSet<string>();
                 if (project["ops"] is JsonArray ops)
                 {
@@ -804,19 +769,6 @@ public partial class MainPage : ContentPage
                     {
                         removedOps.Add(Field(op, "id"));
                         ops.Remove(op);
-                        changed = true;
-                    }
-                }
-                foreach (var deploy in Records(project, "deploys"))
-                {
-                    if (removedBackups.Contains(Field(deploy, "backupId")))
-                    {
-                        deploy["backupId"] = "";
-                        changed = true;
-                    }
-                    if (removedOps.Contains(Field(deploy, "dbUpdateId")))
-                    {
-                        deploy["dbUpdateId"] = "";
                         changed = true;
                     }
                 }

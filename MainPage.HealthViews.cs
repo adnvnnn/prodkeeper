@@ -112,11 +112,6 @@ public partial class MainPage
             {
                 var data = profile.ReadProjects();
                 var project = Records(data, "projects").First(p => Field(p, "id") == projectId);
-                if (Records(project, "deploys").Any(d => Field(d, "envId") == id))
-                {
-                    ShowToast("Change the environment in linked deployments before deleting this check.", "warn");
-                    return;
-                }
                 var item = Records(project, "envs").First(e => Field(e, "id") == id);
                 project["envs"]!.AsArray().Remove(item);
                 profile.SaveProjects(data);

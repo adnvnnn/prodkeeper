@@ -12,15 +12,10 @@ public sealed class ProjectOperationsPage : WorkspaceView
         new("Run app", "run", "run", ["command", "shell", "cwd", "envSpec", "dbId"]),
         new("Build", "build", "build", ["command", "shell", "cwd", "envSpec", "dbId"]),
         new("Test", "test", "test", ["command", "shell", "cwd", "envSpec", "dbId"]),
-        new("Backup", "backup", "backups", ["type", "source", "destDir", "exclude", "keep", "command", "shell", "cwd", "envSpec", "dbId"]),
-        new("Deploy", "deploy", "deploys", ["deliveryMode", "publishId", "targetDir", "server", "port", "username", "passwordId", "remoteDir",
-            "command", "shell", "cwd", "dbId", "branch",
-            "strategy", "envId", "noHealth", "preTest", "backupId", "dbUpdateId", "ciGate",
-            "parallel", "planCommand", "approval", "batches", "canarySteps", "canaryWait"]),
         new("Publish", "publish", "ops", ["deliveryMode", "shell", "command", "cwd", "projectFile", "buildFolder", "destDir", "keep", "zip", "versioned"]),
         new("SQL Server connection test", "database-test", "databaseTest", ["dbId"]),
         new("SQL Server restore", "database-restore", "databaseRestore", ["dbId", "restoreFile"]),
-        new("Database update", "dbupdate", "ops", ["backupId", "command", "shell", "cwd", "envSpec", "dbId"])
+        new("Database update", "dbupdate", "ops", ["command", "shell", "cwd", "envSpec", "dbId"])
     ];
 
     private static readonly Dictionary<string, string> Labels = new()
@@ -74,7 +69,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
             : new FlexLayout { Wrap = FlexWrap.Wrap, AlignItems = FlexAlignItems.Start, JustifyContent = FlexJustify.SpaceBetween };
         availableOperations = Operations.Where(operation => group switch
         {
-            "database" => operation.Kind is "database-test" or "database-restore" or "dbupdate" or "backup",
+            "database" => operation.Kind is "database-test" or "database-restore" or "dbupdate",
             "project-settings" => operation.Kind is "run" or "build" or "test",
             _ => operation.Kind == operationKind
         }).ToArray();
@@ -117,7 +112,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 if (create) items.SelectedIndex = -1;
                 RefreshForm();
                 var action = create ? "New" : "Edit";
-                var title = Current.Kind is "publish" or "deploy" ? $"{action} {Current.Kind} configuration" : $"{action} configuration · {Current.Label}";
+                var title = Current.Kind is "publish" ? $"{action} {Current.Kind} configuration" : $"{action} configuration · {Current.Label}";
                 Edit(title, editor, () => items.SelectedItem = previous);
             }
             add.Clicked += (_, _) => Configure(true);
@@ -131,7 +126,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
                     await RunOperationAsync();
             };
             var edit = CommandButton("Configure", () => Configure(false));
-            var separate = operationKind is "publish" or "deploy";
+            var separate = operationKind is "publish";
 
             var result = WorkspaceStyle.Stack(WorkspaceStyle.Output(output), outcome);
             var tabs = availableOperations.Select((operation, index) =>
@@ -140,11 +135,9 @@ public sealed class ProjectOperationsPage : WorkspaceView
                 tab.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled), source: category));
                 return tab;
             }).ToArray();
-            var title = new Label { Text = heading, IsVisible = group is not ("project-settings" or "database") && operationKind != "backup", FontAttributes = FontAttributes.Bold, MaxLines = 1, LineBreakMode = LineBreakMode.TailTruncation };
+            var title = new Label { Text = heading, IsVisible = group is not ("project-settings" or "database"), FontAttributes = FontAttributes.Bold, MaxLines = 1, LineBreakMode = LineBreakMode.TailTruncation };
             var selector = WorkspaceStyle.Field(items, "Configuration");
-            var emptyState = WorkspaceStyle.Caption(operationKind == "publish"
-                ? "No publish configurations yet. Create one to build the project and write its output to a folder or ZIP."
-                : "No deploy configurations yet. Create one to send a published output to a server or folder.", 13);
+            var emptyState = WorkspaceStyle.Caption("No publish configurations yet. Create one to build the project and write its output to a folder or ZIP.", 13);
             void UpdateSelection()
             {
                 if (category.SelectedIndex < 0) return;
@@ -268,7 +261,6 @@ public sealed class ProjectOperationsPage : WorkspaceView
                     "database-test" => "Test connection",
                     "database-restore" => "Restore database",
                     "dbupdate" => "Run update",
-                    "backup" => "Run backup",
                     _ => Current.Label
                 };
                 result.IsVisible = !IsProjectCommand();
@@ -312,13 +304,12 @@ public sealed class ProjectOperationsPage : WorkspaceView
     private JsonObject Project(JsonObject data) =>
         data["projects"]!.AsArray().OfType<JsonObject>().First(project => ProjectOperations.Text(project, "id") == projectId);
 
-    private bool IsCollection => Current.Group is "backups" or "ops" or "deploys";
+    private bool IsCollection => Current.Group is "ops";
 
     private IEnumerable<JsonObject> Collection(JsonObject project) =>
         (project[Current.Group] as JsonArray ?? []).OfType<JsonObject>()
             .Where(item => Current.Group != "ops" ||
-                ProjectOperations.Text(item, "type") == (Current.Kind == "dbupdate" ? "db" : "publish") &&
-                ProjectOperations.Text(item, "deployId").Length == 0);
+                ProjectOperations.Text(item, "type") == (Current.Kind == "dbupdate" ? "db" : "publish"));
 
     private JsonObject? Selection(JsonObject project) => IsCollection
         ? Collection(project).FirstOrDefault(item => ProjectOperations.Text(item, "id") == (items.SelectedItem as Choice)?.Id)
@@ -353,15 +344,6 @@ public sealed class ProjectOperationsPage : WorkspaceView
             if (target is null)
                 return;
             collection!.Remove(target);
-            foreach (var deploy in (project["deploys"] as JsonArray ?? []).OfType<JsonObject>())
-            {
-                if (ProjectOperations.Text(deploy, "backupId") == id)
-                    deploy["backupId"] = "";
-                if (ProjectOperations.Text(deploy, "dbUpdateId") == id)
-                    deploy["dbUpdateId"] = "";
-                if (ProjectOperations.Text(deploy, "publishId") == id)
-                    deploy["publishId"] = "";
-            }
             profile.SaveProjects(data);
             RefreshItems();
             ((MainPage)Host).ShowToast("Configuration deleted", "ok");
@@ -398,7 +380,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
                     SelectedIndex = value == "powershell" ? 1 : 0
                 },
                 "publishId" => DeploymentInput(data, project, settings),
-                "dbId" or "envId" or "backupId" or "dbUpdateId" => ReferencePicker(project, field, value),
+                "dbId" or "envId" or "dbUpdateId" => ReferencePicker(project, field, value),
                 "command" or "planCommand" => new Editor { Text = value, AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 65 },
                 _ => new Entry { Text = value }
             };
@@ -634,7 +616,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         var document = field is "dbId" or "passwordId" ? profile.ReadVault() : project;
         var group = field switch
         {
-            "dbId" or "passwordId" => "entries", "envId" => "envs", "backupId" => "backups", _ => "ops"
+            "dbId" or "passwordId" => "entries", "envId" => "envs", _ => "ops"
         };
         var choices = new List<Choice> { new("", "None") };
         foreach (var item in (document[group] as JsonArray ?? []).OfType<JsonObject>())
@@ -753,10 +735,10 @@ public sealed class ProjectOperationsPage : WorkspaceView
                     }
                 }
             }
-            if (controls.ContainsKey("dbVariable") && (Current.Kind != "deploy" || mode == "custom"))
+            if (controls.ContainsKey("dbVariable"))
             {
                 var id = ProjectOperations.Text(settings, "dbId");
-                if (id.Length == 0 || Current.Kind == "backup" && ProjectOperations.Text(settings, "type") != "command")
+                if (id.Length == 0)
                     settings["dbVariable"] = "";
                 else
                 {
@@ -867,15 +849,13 @@ public sealed class ProjectOperationsPage : WorkspaceView
                         buffer.Remove(0, buffer.Length - 12000);
                 }
             }
-            var result = operation.Kind == "deploy"
-                ? await Task.Run(() => ProjectOperations.DeployAsync(project, settings, vault, Append, ApproveAsync, request.Token))
-                : await Task.Run(() => ProjectOperations.RunAsync(operation.Kind, project, settings, vault, Append, request.Token));
+            var result = await Task.Run(() => ProjectOperations.RunAsync(operation.Kind, project, settings, vault, Append, request.Token));
             artifact = result.Artifact;
             status = result.ExitCode == 0 ? "ok" : "fail";
             exitCode = $"Exit code {result.ExitCode}";
             output.Text = $"{buffer}\n{artifact}".Trim();
         }
-        catch (OperationCanceledException error) when (request.IsCancellationRequested || operation.Kind == "deploy" && error.CancellationToken == default)
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
             status = "cancel";
             output.Text = "Operation canceled.";
@@ -953,7 +933,7 @@ public sealed class ProjectOperationsPage : WorkspaceView
         var entries = (data["history"] as JsonArray ?? []).OfType<JsonObject>()
             .Where(item => ProjectOperations.Text(item, "projectId") == projectId)
             .Where(item => ProjectOperations.Text(item, "kind") != "health")
-            .Where(item => Current.Kind is not ("publish" or "deploy") || ProjectOperations.Text(item, "kind") == Current.Kind)
+            .Where(item => Current.Kind is not "publish" || ProjectOperations.Text(item, "kind") == Current.Kind)
             .Take(15);
         history.Children.Clear();
         var rows = entries.ToArray();

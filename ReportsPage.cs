@@ -81,13 +81,11 @@ public sealed class ReportsPage : WorkspaceView
             results.Children.Add(WorkspaceStyle.Section("Open tasks at end of period", openChart));
             var opsChart = new ChartView(labels,
             [
-                report.Buckets.Select(bucket => bucket.Deploys).ToArray(),
                 report.Buckets.Select(bucket => bucket.DatabaseUpdates).ToArray(),
-                report.Buckets.Select(bucket => bucket.Backups).ToArray(),
                 report.Buckets.Select(bucket => bucket.Publishes).ToArray()
             ]);
             results.Children.Add(WorkspaceStyle.Section("Operations",
-                Legend(("Deploy", 0), ("Database update", 1), ("Backup", 2), ("Publish", 3)), opsChart));
+                Legend(("Database update", 0), ("Publish", 1)), opsChart));
             var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
             header.Add(new Label { Text = "Completed tasks", FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center });
             if (report.Completed.Count > 0)

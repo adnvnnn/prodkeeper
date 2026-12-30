@@ -14,8 +14,6 @@ public static class ActivityReport
         int Created,
         int Completed,
         int Open,
-        int Deploys,
-        int Backups,
         int DatabaseUpdates,
         int Publishes);
 
@@ -72,7 +70,7 @@ public static class ActivityReport
         var text = new StringBuilder();
         text.AppendLine($"{first:d} to {last:d}");
         text.AppendLine();
-        foreach (var (kind, label) in new[] { ("deploy", "Deploys"), ("backup", "Backups"), ("dbupdate", "Database updates"), ("publish", "Publishes") })
+        foreach (var (kind, label) in new[] { ("dbupdate", "Database updates"), ("publish", "Publishes") })
         {
             var related = runs.Where(item => ProjectOperations.Text(item, "k") == kind).ToArray();
             var total = CountWindow(related, "t", start, end);
@@ -153,7 +151,7 @@ public static class ActivityReport
             });
             result.Add(new Bucket(slice.Label, slice.Title,
                 TaskCount("createdAt"), TaskCount("doneAt"), open,
-                RunCount("deploy"), RunCount("backup"), RunCount("dbupdate"), RunCount("publish")));
+                RunCount("dbupdate"), RunCount("publish")));
         }
         return result;
     }

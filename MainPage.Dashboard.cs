@@ -11,12 +11,10 @@ public partial class MainPage
         "sprints" => "Sprints",
         "git" => "Git & branches",
         "publish" => "Publish",
-        "deploy" => "Deploy",
         "status" => "Live status",
         "ci" => "CI/CD",
         "release" => "Releases",
         "db" => "Databases",
-        "backup" => "Backup",
         "vault" => "Vault",
         "settings" => "Operations",
         _ => key
@@ -39,12 +37,10 @@ public partial class MainPage
             DashboardCard("sprints", "\uE787"),
             DashboardCard("git", "\uE8F1"),
             DashboardCard("publish", "\uE7B8"),
-            DashboardCard("deploy", "\uE898"),
             DashboardCard("status", "\uE9D9", failed > 0 ? $"{failed} failed" : null),
             DashboardCard("ci", "\uE895"),
             DashboardCard("release", "\uE8EC"),
             DashboardCard("db", "\uE950"),
-            DashboardCard("backup", "\uE74E"),
             DashboardCard("vault", "\uE72E"),
             DashboardCard("settings", "\uE768")
         ], 230);

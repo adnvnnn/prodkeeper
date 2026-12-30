@@ -163,7 +163,7 @@ public partial class MainPage
         projects.Insert(0, new Choice("", "All projects"));
         var types = new List<Choice>
         {
-            new("", "All types"), new("deploy", "Deploy"), new("backup", "Backup"),
+            new("", "All types"),
             new("dbupdate", "Database update"), new("database-restore", "Database restore"),
             new("publish", "Publish"), new("git", "Git"), new("run", "Run"),
             new("build", "Build"), new("test", "Test"), new("plan", "Plan"),

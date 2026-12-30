@@ -47,8 +47,6 @@ public partial class MainPage
             return;
         }
 
-        var lastDeploy = Records(data, "history").Where(item => Field(item, "kind") == "deploy")
-            .ToLookup(item => Field(item, "projectId"));
         var tree = new ProjectHierarchy(projects);
         foreach (var root in tree.Roots)
         {
@@ -139,13 +137,6 @@ public partial class MainPage
                 var subtitle = Caption(string.Join("  ·  ", details), 12);
                 subtitle.LineBreakMode = LineBreakMode.TailTruncation;
                 var info = new VerticalStackLayout { Spacing = 3, VerticalOptions = LayoutOptions.Center, Children = { title, subtitle } };
-                if (lastDeploy[id].FirstOrDefault() is { } deploy)
-                {
-                    var state = Field(deploy, "status", "Unknown");
-                    var date = long.TryParse(Field(deploy, "start"), out var start) && start is > 0 and <= 253402300799999
-                        ? $" · {DateTimeOffset.FromUnixTimeMilliseconds(start).ToLocalTime():d}" : "";
-                    info.Children.Add(ResultLabel(state, $"Last deploy · {ResultText(state)}{date}"));
-                }
                 ToolTipProperties.SetText(open, tree.Path(id) + Environment.NewLine + subtitle.Text);
                 content.Add(info, 1);
                 branch.Children.Add(row);
@@ -258,7 +249,7 @@ public partial class MainPage
             "release" or "ci" => new GitHubPage(this, profile, project.Id, destination == "release"),
             "settings" => new ProjectOperationsPage(this, profile, project.Id, operationKind ?? "run", "project-settings"),
             "db" => new ProjectOperationsPage(this, profile, project.Id, operationKind ?? "dbupdate", "database", selectedConfig: selectedConfig),
-            "publish" or "deploy" => new ProjectOperationsPage(this, profile, project.Id, destination, selectedConfig: selectedConfig),
+            "publish" => new ProjectOperationsPage(this, profile, project.Id, destination, selectedConfig: selectedConfig),
             "status" when selectedProject is not null => LiveStatus(selectedProject, out headerAction),
             _ => new ProjectOperationsPage(this, profile, project.Id, destination)
         }, headerAction);
