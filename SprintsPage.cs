@@ -10,7 +10,6 @@ public sealed class SprintsPage : WorkspaceView
     private readonly string projectId;
     private readonly VerticalStackLayout sprintCards = new() { Spacing = 6 };
     private readonly View history;
-    private readonly Label historyLabel = new() { Text = "Sprint history", FontAttributes = FontAttributes.Bold };
 
     private readonly Button startSprint = new() { Text = "Start sprint" };
     private readonly Button closeSprint = new() { Text = "Close sprint" };
@@ -24,7 +23,7 @@ public sealed class SprintsPage : WorkspaceView
         closeSprint.Style = WorkspaceStyle.Get("PrimaryButton");
         startSprint.Clicked += Start;
         closeSprint.Clicked += Close;
-        history = new VerticalStackLayout { Spacing = 8, Children = { historyLabel, sprintCards } };
+        history = sprintCards;
         HeaderAction = new HorizontalStackLayout { Spacing = 8, Children = { startSprint, closeSprint } };
         Content = WorkspaceStyle.Stack(
             history);
@@ -67,33 +66,42 @@ public sealed class SprintsPage : WorkspaceView
                 VerticalOptions = LayoutOptions.Center
             };
             var status = WorkspaceStyle.Caption(state, 12);
-            WorkspaceStyle.ApplyStatusColor(status, Label.TextColorProperty, state == "Active" ? "running" : "cancel");
+            WorkspaceStyle.ApplyStatusColor(status, Label.TextColorProperty, state == "Active" ? "ok" : "fail");
             var summary = WorkspaceStyle.Caption($"{period}  ·  {progress}", 12);
             summary.LineBreakMode = LineBreakMode.TailTruncation;
-            var row = new Grid
+            var meta = new Grid
             {
-                ColumnDefinitions =
-                {
-                    new ColumnDefinition(GridLength.Star),
-                    new ColumnDefinition(GridLength.Auto),
-                    new ColumnDefinition(GridLength.Auto)
-                },
-                RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto) },
-                RowSpacing = 2,
-                ColumnSpacing = 6,
-                Children = { title, status, summary }
+                ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star) },
+                ColumnSpacing = 8,
+                Children = { status, summary },
+                VerticalOptions = LayoutOptions.Center
             };
-            Grid.SetColumn(status, 1);
-            Grid.SetRow(summary, 1);
-            Grid.SetColumnSpan(summary, 3);
-            var details = ActionButton("Details", () => ShowSprintDetails(sprint), "NavButton");
-            details.FontSize = 12;
-            details.Padding = new Thickness(8, 4);
-            details.MinimumHeightRequest = 30;
-            details.HeightRequest = 30;
-            row.Children.Add(details);
-            Grid.SetColumn(details, 2);
-            var card = WorkspaceStyle.Panel(row, new Thickness(10, 8));
+            Grid.SetColumn(summary, 1);
+            var info = new VerticalStackLayout { Spacing = 4, Children = { title, meta } };
+            var details = new Button { Text = "Details" };
+            details.Clicked += (_, _) => ShowSprintDetails(sprint);
+            var actions = new HorizontalStackLayout { Spacing = 8, VerticalOptions = LayoutOptions.Center, Children = { details } };
+            var header = new Grid
+            {
+                ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
+                RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto) },
+                ColumnSpacing = 12
+            };
+            header.Add(info);
+            header.Add(actions, 1);
+            void ArrangeHeader()
+            {
+                var wide = header.Width >= 480;
+                Grid.SetRow(actions, wide ? 0 : 1);
+                Grid.SetColumn(actions, wide ? 1 : 0);
+                Grid.SetColumnSpan(actions, wide ? 1 : 2);
+                Grid.SetColumnSpan(info, wide ? 1 : 2);
+                header.RowSpacing = wide ? 0 : 10;
+                actions.HorizontalOptions = wide ? LayoutOptions.End : LayoutOptions.Start;
+            }
+            header.SizeChanged += (_, _) => ArrangeHeader();
+            ArrangeHeader();
+            var card = WorkspaceStyle.Section("", header);
             sprintCards.Children.Add(card);
         }
         history.IsVisible = sprintCards.Children.Count > 0;
