@@ -59,13 +59,8 @@ public sealed class SprintsPage : WorkspaceView
                 : $"{tasks.Count(task => ProjectOperations.Text(task, "status") == "done")}/{tasks.Length} completed";
             var state = sprint["closedAt"] is null ? "Active" : "Closed";
             var goal = ProjectOperations.Text(sprint, "goal");
-            var cardContent = new VerticalStackLayout { Spacing = 2, Children =
-            {
-                new Label { Text = $"{name} · {state}", FontAttributes = FontAttributes.Bold, LineBreakMode = LineBreakMode.WordWrap },
-                new Label { Text = $"{period} · {progress}", LineBreakMode = LineBreakMode.WordWrap },
-                new Label { Text = goal, LineBreakMode = LineBreakMode.WordWrap, IsVisible = goal.Length > 0 }
-            } };
-            var card = WorkspaceStyle.Panel(cardContent, new Thickness(10, 8));
+            var text = $"{name}. {state}. {period}. {progress}\n{goal}";
+            var card = WorkspaceStyle.Panel(new Label { Text = text, LineBreakMode = LineBreakMode.WordWrap }, new Thickness(10, 8));
             sprintCards.Children.Add(card);
         }
         history.IsVisible = sprintCards.Children.Count > 0;
