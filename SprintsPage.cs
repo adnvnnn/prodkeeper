@@ -60,7 +60,17 @@ public sealed class SprintsPage : WorkspaceView
             var state = sprint["closedAt"] is null ? "Active" : "Closed";
             var goal = ProjectOperations.Text(sprint, "goal");
             var text = $"{name}. {state}. {period}. {progress}\n{goal}";
-            var card = WorkspaceStyle.Panel(new Label { Text = text, LineBreakMode = LineBreakMode.WordWrap }, new Thickness(10, 8));
+            var doneTasks = tasks.Where(task => ProjectOperations.Text(task, "status") == "done").ToArray();
+            var cardContent = new VerticalStackLayout { Spacing = 4 };
+            cardContent.Children.Add(new Label { Text = text, LineBreakMode = LineBreakMode.WordWrap });
+            if (doneTasks.Length > 0)
+            {
+                foreach (var task in doneTasks)
+                    cardContent.Children.Add(new Label { Text = $"  ✓ {ProjectOperations.Text(task, "title", ProjectOperations.Text(task, "name"))}", FontSize = 12, LineBreakMode = LineBreakMode.WordWrap });
+            }
+            else
+                cardContent.Children.Add(new Label { Text = "  No completed tasks.", FontSize = 12, FontAttributes = FontAttributes.Italic });
+            var card = WorkspaceStyle.Panel(cardContent, new Thickness(10, 8));
             sprintCards.Children.Add(card);
         }
         history.IsVisible = sprintCards.Children.Count > 0;
